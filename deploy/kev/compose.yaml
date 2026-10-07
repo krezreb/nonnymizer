@@ -1,0 +1,25 @@
+# Run on the GPU host (needs the NVIDIA driver and nvidia-container-toolkit):
+#   KEV_API_KEY=$(openssl rand -hex 24) docker compose up -d --build
+# Clients send `Authorization: Bearer $KEV_API_KEY`; nonnymizer reads KEV_API_KEY from its environment.
+services:
+  kev:
+    build: .
+    image: nonnymizer-kev:kev-1.0
+    restart: unless-stopped
+    environment:
+      KEV_RUN: ${KEV_RUN:-jaredpalmer/kev-0.8b@v1.0}  # 8 GB GPU: 4B needs ~8.4 GB for bf16 weights alone
+      KEV_API_KEY: ${KEV_API_KEY:?set KEV_API_KEY; the port is open to the network}
+    ports:
+      - "0.0.0.0:8009:8009"
+    volumes:
+      - hf-cache:/hf  # weights and compiled kernels survive restarts; first start downloads them
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  hf-cache:
