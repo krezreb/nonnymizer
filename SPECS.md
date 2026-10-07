@@ -1,4 +1,4 @@
-Build a Python library and CLI that detect and classify personally identifiable information in multilingual text, then replace detected values with realistic synthetic equivalents while preserving the input format and encoding.
+Build **nonnymizer**, a Python library and CLI that detect and classify personally identifiable information in multilingual text, then replace detected values with realistic synthetic equivalents while preserving the input format and encoding.
 
 Use programmatic detectors for predictable patterns and **Kev**, a **Jev API-compatible local model**, for contextual entities such as names and addresses. The first implementation must validate API compatibility, classification and span localization behavior, and achievable throughput on the user's local hardware.
 
@@ -52,7 +52,9 @@ The model proposes classifications and spans. Python validates locations and per
 
 ## Kev classification and localization experiment
 
-The required inference target is **Kev**, from [jaredpalmer/kev](https://github.com/jaredpalmer/kev). The repository documents Jev-compatible TypeSafe System One serving at `POST /v1/systemone`, with `noul` (yes/no), `choice`, and `score` questions over shared input. Use a Python adapter and local endpoint; pin the repository commit, model checkpoint, and serving dependencies.
+The required inference target is **Kev**, from [jaredpalmer/kev](https://github.com/jaredpalmer/kev). The repository documents Jev-compatible TypeSafe System One serving at `POST /v1/systemone`, with `noul` (yes/no), `choice`, and `score` questions over shared input. Use a Python adapter and local endpoint.
+
+Pin the Kev 1.0 release: repository tag `kev-1.0` (commit `6b719c3c3f367295f6ef336f4f751cf5ff970abc`) and the matching Hugging Face weight revision, for example `jaredpalmer/kev-4b@v1.0` (revision `139fdd94`). Pin serving dependencies through the repository's lock file. Kev's serving runtime requires Python 3.12 or 3.13. Run only the local `kev.serve` server; Kev's hosted deployment options (such as Modal endpoints) are not permitted. Do not enable `KEV_TRUNCATE_STATES`; an oversized state must fail with the server's 422 response and be reported. The server serves bf16 by default, and its probabilities differ from the fp32 evaluation path; set acceptance thresholds against the precision actually served.
 
 Stage 1 must verify the pinned server and TypeSafe SDK integration, endpoint configuration, request and response schemas, authentication if required, timeouts, and error handling. Define PII presence and candidate-span decision questions. Python owns source offsets; do not assume a free-form entity-extraction endpoint. Confirm model licensing, language coverage, context limits, hardware requirements, and confidence behavior on the PII evaluation corpus.
 
@@ -72,7 +74,7 @@ Compare the two-stage presence-then-localization workflow with directly scoring 
 
 Use configurable acceptance thresholds on the appropriate returned decision probabilities. Verify the meaning of each response field for the pinned API; do not equate a choice confidence field with the selected class probability. Evaluate calibration and false-negative behavior on held-out PII data by language and category before choosing thresholds.
 
-Bound candidate calls and retries per chunk. Reaching the limit must produce an unresolved result rather than an unbounded loop.
+Bound candidate generation, calls, and retries per chunk. Cap candidate window length in tokens (configurable; start at the longest expected name or address line, for example 8 tokens) and cap decision questions per chunk. A chunk of n tokens with windows up to length w yields roughly n × w candidates, so these caps dominate throughput. Kev caches the state across questions in one request, so put all of a chunk's candidate questions in as few requests as the server's token budget allows. Reaching any limit must produce an unresolved result rather than an unbounded loop or a silently skipped candidate.
 
 Evaluate pass count, precision, recall, exact span accuracy, latency, and memory use. Choose the simplest workflow that meets agreed quality targets; no fixed pass count is assumed in advance.
 
@@ -85,7 +87,7 @@ Evaluate pass count, precision, recall, exact span accuracy, latency, and memory
 | YAML | Scalar values with mapping or sequence context, including multiline scalars. |
 | SQL | Parsed literal values with statement and column context where available. |
 
-Chunk size and overlap must be configurable and compatible with Kev's context limit and local inference runtime. Preserve enough neighboring text to recognize entities crossing chunk boundaries. Deduplicate findings by source span and category.
+Chunk size and overlap must be configurable and compatible with Kev's context limit and local inference runtime. Default to about 384 tokens per chunk: Kev-0.8B, 4B, and 9B were trained mostly on states of at most 384 tokens, and their validated context is 8,192 tokens. Larger chunks require measured evidence that quality holds. Preserve enough neighboring text to recognize entities crossing chunk boundaries. Deduplicate findings by source span and category.
 
 Define spans as zero-based, half-open Python string character offsets, not byte offsets. Internally retain both decoded-region offsets and mappings to original source ranges. A finding must identify its region or structural path and original source location.
 
@@ -135,12 +137,12 @@ Provide file and stream helpers around the same engine. Separate format adapters
 
 A finding includes category, original source span, structural path where applicable, detector, acceptance signal or optional confidence, language hint, and encoding metadata. Raw PII and replacement mappings must be omitted from serialized reports by default.
 
-Proposed command name, subject to naming approval:
+Command name:
 
 ```bash
-pii-tool detect input.json --format json --report findings.json
-pii-tool anonymize input.sql --format sql --sql-dialect DIALECT --output sanitized.sql
-cat input.txt | pii-tool anonymize --format text > sanitized.txt
+nonnymizer detect input.json --format json --report findings.json
+nonnymizer anonymize input.sql --format sql --sql-dialect DIALECT --output sanitized.sql
+cat input.txt | nonnymizer anonymize --format text > sanitized.txt
 ```
 
 Configuration covers model path and runtime, format, SQL dialect, language or locale hints, chunk limits, acceptance thresholds, call budget, and replacement policy. Machine-readable reports must be separate from transformed stdout; diagnostics go to stderr.
@@ -214,7 +216,7 @@ Report attempted volume, successfully completed volume, partial results, and fai
 
 ### Deliverables and decision gate
 
-Provide a repeatable benchmark command or script, configuration and environment manifest, machine-readable raw results, and a comparison table of quality versus throughput and memory use. Include a proposed CLI entry point such as `pii-tool benchmark --config benchmark.yaml --report benchmark.json`.
+Provide a repeatable benchmark command or script, configuration and environment manifest, machine-readable raw results, and a comparison table of quality versus throughput and memory use. Include a proposed CLI entry point such as `nonnymizer benchmark --config benchmark.yaml --report benchmark.json`.
 
 Select the fastest stable configuration that meets agreed quality requirements, and record the resulting model, runtime, chunk size, overlap, concurrency, and call budget. Establish numerical quality gates before selecting the winner; report when no candidate meets them.
 
@@ -222,7 +224,7 @@ Use measured sustained source throughput to estimate completion time for a state
 
 ## Delivery stages and open decisions
 
-**Stage 1 — Kev integration feasibility.** Validate the local System One endpoint and Python adapter, pin the repository revision, Kev checkpoint, and serving runtime, and build a labeled multilingual corpus. Implement presence screening plus token-window localization and compare it with direct candidate-span scoring. Deliver an executable prototype and a quality baseline.
+**Stage 1 — Kev integration feasibility.** Validate the local System One endpoint and Python adapter, pin Kev 1.0 (repository tag, weight revision, and serving runtime), and build a labeled multilingual corpus. Multilingual quality is a go/no-go gate: Kev documents no multilingual or PII/entity training, so measure presence and localization quality per language, including non-Latin scripts and mixed-language input. If a language misses the agreed gate, fine-tune from the pinned checkpoint (`--init_from`) on labeled PII data for that language, or drop it from the supported list. Implement presence screening plus token-window localization and compare it with direct candidate-span scoring. Deliver an executable prototype and a quality baseline.
 
 **Stage 2 — Local hardware benchmarking.** Run the repeatable benchmark described above on the user's target machine. Quantify sustainable throughput and quality for the candidate configurations before committing to model, chunking, and concurrency defaults. Deliver raw results, a reproducible configuration, capacity estimates, and the selected operating point. Repeat end-to-end measurements after format adapters are complete.
 
@@ -232,7 +234,7 @@ Use measured sustained source throughput to estimate completion time for a state
 
 **Stage 5 — Multilingual qualification.** Expand the corpus, finalize language coverage and quality gates, and document limitations and performance.
 
-Decisions to resolve through feasibility and benchmarking: Jev API contract and version; Kev model artifact and local serving runtime; adapter configuration; target hardware profile; supported languages and locales; SQL dialects and constructs; chunk and overlap defaults; acceptance thresholds; model call limits; concurrency; and quality and throughput targets.
+Decisions to resolve through feasibility and benchmarking: Kev 1.0 model size (0.8B, 4B, 9B, or 27B) and serving backend; adapter configuration; target hardware profile; supported languages and locales; SQL dialects and constructs; chunk and overlap defaults; acceptance thresholds; model call limits; concurrency; and quality and throughput targets.
 
 The immediate starting point is a small Python prototype that classifies a text chunk with Kev, tokenizes positive chunks, asks Kev to identify likely name or address spans, and replaces validated spans with synthetic equivalents.
 
