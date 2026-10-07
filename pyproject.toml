@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nonnymizer"
+version = "0.1.0"
+description = "Detect PII in text and replace it with synthetic values, using Kev for names and addresses"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+nonnymizer = "nonnymizer.cli:main"
+
+[tool.setuptools]
+packages = ["nonnymizer"]
