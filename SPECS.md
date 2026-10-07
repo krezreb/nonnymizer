@@ -1,6 +1,6 @@
 Build a Python library and CLI that detect and classify personally identifiable information in multilingual text, then replace detected values with realistic synthetic equivalents while preserving the input format and encoding.
 
-Use programmatic detectors for predictable patterns and **Laya**, configured with a local language model, for contextual entities such as names and addresses. The first implementation must validate the integration, classification and span localization behavior, and achievable throughput on the user's local hardware.
+Use programmatic detectors for predictable patterns and **Kev**, a **Jev API-compatible local model**, for contextual entities such as names and addresses. The first implementation must validate API compatibility, classification and span localization behavior, and achievable throughput on the user's local hardware.
 
 Status: Draft implementation specification. API names, defaults, and rollout stages below are proposed design choices.
 
@@ -22,7 +22,7 @@ Out of initial scope: OCR, images, audio, arbitrary binary files, execution of S
 | - | - |
 | Detection | Return PII category and exact location for every accepted finding. |
 | Pattern detection | Use regex candidates plus category-specific validation for emails and IP addresses. |
-| Contextual detection | Run Laya locally to classify names and addresses and assist with locating their spans. |
+| Contextual detection | Run Kev locally to classify names and addresses and assist with locating their spans. |
 | Replacement | Generate valid synthetic values matching entity category and, where supported, language or locale. |
 | Structure | Preserve parseability, document structure, and unrelated content. |
 | Encoding | Detect HTML entities in text values, inspect decoded content, and re-encode replacements using the original encoding convention. |
@@ -40,7 +40,7 @@ Out of initial scope: OCR, images, audio, arbitrary binary files, execution of S
 
 4. Split logical text into bounded chunks with enough context for classification.
 
-5. Run deterministic detectors and Laya classification.
+5. Run deterministic detectors and Kev classification.
 
 6. Locate contextual entities, validate their spans, deduplicate overlapping chunks, and resolve detector conflicts.
 
@@ -50,27 +50,27 @@ Out of initial scope: OCR, images, audio, arbitrary binary files, execution of S
 
 The model proposes classifications and spans. Python validates locations and performs all edits; the model must not rewrite complete documents.
 
-## Laya classification and localization experiment
+## Kev classification and localization experiment
 
-**Laya** refers to [aayushch/laya](https://github.com/aayushch/laya). Its README describes a local-first notification application with a Python engine and local inference through Ollama or LM Studio. Laya is the application layer; model weights and the inference runtime are separate dependencies. This specification requires local inference only.
+The required inference target is **Kev**, from [jaredpalmer/kev](https://github.com/jaredpalmer/kev). The repository documents Jev-compatible TypeSafe System One serving at `POST /v1/systemone`, with `noul` (yes/no), `choice`, and `score` questions over shared input. Use a Python adapter and local endpoint; pin the repository commit, model checkpoint, and serving dependencies.
 
-Stage 1 must establish whether Laya exposes a reusable classification interface or requires a custom adapter for arbitrary text and PII span extraction. Do not assume its notification classification already supports PII detection. Pin the Laya revision, model artifact, runtime, prompt and output schema. Confirm licensing, language support, context limits, hardware requirements, and confidence behavior for the chosen integration.
+Stage 1 must verify the pinned server and TypeSafe SDK integration, endpoint configuration, request and response schemas, authentication if required, timeouts, and error handling. Define PII presence and candidate-span decision questions. Python owns source offsets; do not assume a free-form entity-extraction endpoint. Confirm model licensing, language coverage, context limits, hardware requirements, and confidence behavior on the PII evaluation corpus.
 
 Start with the workflow described in the brief:
 
-1. Submit a chunk to Laya and ask whether it contains names or addresses, with separate category signals where available.
+1. Submit a chunk as the request state and ask separate `noul` questions for the presence of person names and postal addresses.
 
 2. If a category is detected, tokenize the chunk in Python while retaining exact character offsets.
 
-3. Submit token candidates or contiguous token windows back to Laya, together with surrounding context and candidate identifiers.
+3. Submit token or contiguous token-window candidates to Kev with surrounding context. Put each candidate's text and occurrence location in its question instructions or shared state; keep a Python mapping from question identifier to the candidate's source span. The documented API does not expose question identifiers to the model.
 
 4. Select strongly supported spans, merge adjacent tokens belonging to one entity, and target those spans for replacement.
 
 Include multi-token windows: testing isolated tokens alone may miss full names and addresses or lose essential context. An unresolved positive chunk remains unresolved; a negative result on individual tokens must not silently clear it.
 
-Compare this starter workflow with a single-pass alternative in which Laya returns entity types and exact spans or token ranges. Accept model-provided positions only when they resolve to actual source text. Repeated identical strings require occurrence-specific locations.
+Compare the two-stage presence-then-localization workflow with directly scoring Python-generated candidate spans in a bounded request. Use independent yes/no questions for candidates when multiple entities can coexist; use choice questions only where alternatives are mutually exclusive. Python resolves accepted candidates to exact original offsets and distinguishes repeated occurrences. Direct free-form span generation is outside the documented decision API and is not a baseline requirement.
 
-Use a configurable confidence threshold if meaningful scores are available. Do not assume that a model-reported score is calibrated. Where scores are unavailable, define a measurable acceptance rule during the experiment.
+Use configurable acceptance thresholds on the appropriate returned decision probabilities. Verify the meaning of each response field for the pinned API; do not equate a choice confidence field with the selected class probability. Evaluate calibration and false-negative behavior on held-out PII data by language and category before choosing thresholds.
 
 Bound candidate calls and retries per chunk. Reaching the limit must produce an unresolved result rather than an unbounded loop.
 
@@ -85,7 +85,7 @@ Evaluate pass count, precision, recall, exact span accuracy, latency, and memory
 | YAML | Scalar values with mapping or sequence context, including multiline scalars. |
 | SQL | Parsed literal values with statement and column context where available. |
 
-Chunk size and overlap must be configurable and compatible with the model and inference runtime configured for Laya. Preserve enough neighboring text to recognize entities crossing chunk boundaries. Deduplicate findings by source span and category.
+Chunk size and overlap must be configurable and compatible with Kev's context limit and local inference runtime. Preserve enough neighboring text to recognize entities crossing chunk boundaries. Deduplicate findings by source span and category.
 
 Define spans as zero-based, half-open Python string character offsets, not byte offsets. Internally retain both decoded-region offsets and mappings to original source ranges. A finding must identify its region or structural path and original source location.
 
@@ -120,7 +120,7 @@ Resolve overlapping detections before editing. Prefer validated specific spans o
 Proposed public interface:
 
 ```python
-engine = Anonymizer(classifier=laya_adapter, config=config)
+engine = Anonymizer(classifier=kev_adapter, config=config)
 
 report = engine.detect(text, format="json")
 result = engine.anonymize(text, format="json")
@@ -131,7 +131,7 @@ result.unresolved
 result.status
 ```
 
-Provide file and stream helpers around the same engine. Separate format adapters, encoding adapters, chunking, detectors, the Laya adapter, span resolution, and replacement providers so each can be tested independently.
+Provide file and stream helpers around the same engine. Separate format adapters, encoding adapters, chunking, detectors, the Kev adapter, span resolution, and replacement providers so each can be tested independently.
 
 A finding includes category, original source span, structural path where applicable, detector, acceptance signal or optional confidence, language hint, and encoding metadata. Raw PII and replacement mappings must be omitted from serialized reports by default.
 
@@ -169,7 +169,7 @@ Required cases include:
 
 Acceptance requires exact expected replacement spans on deterministic fixtures, correct category-compatible replacements, preserved repeated-value mappings, and parseable structured output with unchanged structure and unrelated content. Required encoding fixtures must retain their encoding conventions.
 
-Measure contextual precision, recall, and span accuracy separately by category and language. Set numerical quality and performance gates after the Laya feasibility baseline and before claiming supported language coverage. Passing fixtures does not establish that all unseen PII will be detected.
+Measure contextual precision, recall, and span accuracy separately by category and language. Set numerical quality and performance gates after the Kev feasibility baseline and before claiming supported language coverage. Passing fixtures does not establish that all unseen PII will be detected.
 
 Verify that source content is not sent to external inference services or exposed through default logs and reports.
 
@@ -177,7 +177,7 @@ Verify that source content is not sent to external inference services or exposed
 
 The benchmark must answer: **How much source text can this machine classify and anonymize per second, at an acceptable detection quality?** Run it on the user's actual target hardware. Hardware details and required workload volume remain to be supplied or collected at execution time; no throughput estimate is assumed in this specification.
 
-Record CPU model and core count, RAM, GPU and VRAM or unified memory, OS, power mode, acceleration backend, and runtime versions. Pin the Laya commit, model weights and quantization, context size, prompts, sampling settings, and benchmark corpus version.
+Record CPU model and core count, RAM, GPU and VRAM or unified memory, OS, power mode, acceleration backend, and runtime versions. Pin the Kev model artifact and quantization, Jev API version, Python adapter version, serving runtime, context size, prompts, sampling settings, and benchmark corpus version.
 
 ### Measurement layers
 
@@ -185,17 +185,17 @@ Measure the same classification workload at three layers where the integration p
 
 - Direct local model requests, to establish inference cost.
 
-- Requests through the Laya adapter, to quantify application overhead.
+- Requests through the Python Jev API adapter to Kev, to quantify client, transport, and response-validation overhead.
 
 - Complete library and CLI processing, including parsing, decoding, chunking, every classification and localization call, replacement, validation, and output writing.
 
-A direct-runtime measurement is a comparison baseline, not a replacement for the required Laya integration. Clearly label unavailable layers and instrument available stage timings.
+A direct-runtime measurement is a comparison baseline. The required integration uses Kev's Jev-compatible local API through the Python adapter. Clearly label unavailable measurement layers and instrument available stage timings.
 
 ### Workload and configuration matrix
 
 Include PII-free, sparse-PII, and dense-PII inputs; short and long values; supported languages and mixed-language input; plain text and implemented structured formats; encoded text; and unique versus repeated entities. Use representative labeled synthetic fixtures and report results separately by workload.
 
-Compare direct span extraction with classification followed by token-window localization. Sweep bounded chunk sizes, overlap, concurrency, and batching where supported. Compare candidate local models or quantizations when feasible, holding the corpus and quality evaluation constant. Include a deterministic-detector-only baseline, clearly labeled as lacking contextual PII coverage.
+Compare presence screening followed by token-window localization with direct candidate-span scoring. Vary questions per request, packed versus separate questions, chunk size, overlap, concurrency, and batching where supported. Compare hardware-compatible Kev checkpoints or quantizations while holding the corpus and quality evaluation constant. Include a deterministic-detector-only baseline, clearly labeled as lacking contextual PII coverage.
 
 Measure cold model loading separately from warmed inference. Run at least three measured repetitions per selected configuration and a sustained run of at least ten minutes for finalists. Record cache behavior and distinguish uncached processing from cache-assisted results. Include queueing, retries, timeouts, memory failures, and thermal or memory-pressure degradation.
 
@@ -206,7 +206,7 @@ Measure cold model loading separately from warmed inference. Run at least three 
 | Source throughput | Unique original input bytes successfully processed divided by total wall-clock seconds; report MiB/s and projected GiB/hour. Do not count overlap, repeated prompts, or retries as additional source input. |
 | Record throughput | Successfully completed records or documents per second, with record definition and size distribution. |
 | Latency | End-to-end p50 and p95 per record or document, including queueing; report cold-start latency separately. |
-| Model work | Requests per source chunk and per completed record, input and output tokens where available, retries, and inference tokens/s. Distinguish token throughput from source throughput. |
+| Model work | Requests and decision questions per source chunk and completed record; questions per request and per second; retries; input tokens where available. Report API output-token accounting separately from measured inference work, and do not use it as a proxy for source throughput. |
 | Resources | Peak RAM and VRAM or unified memory usage; CPU/GPU utilization where available. |
 | Quality and reliability | Entity precision, recall, exact-span accuracy, unresolved fraction, failure rate, and format-validation success, by language and PII category. |
 
@@ -222,7 +222,7 @@ Use measured sustained source throughput to estimate completion time for a state
 
 ## Delivery stages and open decisions
 
-**Stage 1 — Laya feasibility.** Confirm a reusable or custom Laya adapter for PII classification, select a local model and runtime, build a small labeled multilingual corpus, implement chunk classification plus token-window localization, and compare it with direct span extraction. Deliver an executable prototype and a quality baseline.
+**Stage 1 — Kev integration feasibility.** Validate the local System One endpoint and Python adapter, pin the repository revision, Kev checkpoint, and serving runtime, and build a labeled multilingual corpus. Implement presence screening plus token-window localization and compare it with direct candidate-span scoring. Deliver an executable prototype and a quality baseline.
 
 **Stage 2 — Local hardware benchmarking.** Run the repeatable benchmark described above on the user's target machine. Quantify sustainable throughput and quality for the candidate configurations before committing to model, chunking, and concurrency defaults. Deliver raw results, a reproducible configuration, capacity estimates, and the selected operating point. Repeat end-to-end measurements after format adapters are complete.
 
@@ -232,7 +232,8 @@ Use measured sustained source throughput to estimate completion time for a state
 
 **Stage 5 — Multilingual qualification.** Expand the corpus, finalize language coverage and quality gates, and document limitations and performance.
 
-Decisions to resolve through feasibility and benchmarking: Laya integration boundary and pinned revision; underlying model and local runtime; target hardware profile; supported languages and locales; SQL dialects and constructs; chunk and overlap defaults; acceptance thresholds; model call limits; concurrency; and quality and throughput targets.
+Decisions to resolve through feasibility and benchmarking: Jev API contract and version; Kev model artifact and local serving runtime; adapter configuration; target hardware profile; supported languages and locales; SQL dialects and constructs; chunk and overlap defaults; acceptance thresholds; model call limits; concurrency; and quality and throughput targets.
 
-The immediate starting point is a small Python prototype that classifies a text chunk with Laya, tokenizes positive chunks, asks Laya to identify likely name or address spans, and replaces validated spans with synthetic equivalents.
+The immediate starting point is a small Python prototype that classifies a text chunk with Kev, tokenizes positive chunks, asks Kev to identify likely name or address spans, and replaces validated spans with synthetic equivalents.
+
 
