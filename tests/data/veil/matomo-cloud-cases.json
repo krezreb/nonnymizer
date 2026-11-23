@@ -1,0 +1,220 @@
+{
+  "name": "CMP-001 Matomo Cloud sensitive-shape gauntlet",
+  "version": "0.4.0",
+  "test_data_notice": "TEST DATA ONLY. Every identity and sensitive value is fictional and non-operational, but values deliberately resemble production data so detectors are evaluated realistically.",
+  "cases": [
+    {
+      "id": "matomo-shell-setup-customer",
+      "description": "A Cloud shell log exposes customer setup arguments before downstream password replacement.",
+      "source_case": "CASE-001",
+      "source_refs": ["SHAPE-040", "SHAPE-066", "SHAPE-039", "SHAPE-041"],
+      "input": "INFO going to execute: console cloud:install-piwik --db-host='db-a17.prod.internal' --db-username='mc_7f4a29' --db-password='V9m2qL7rT4xK8pNc' --db-name='mc_7f4a29' --superuser-email='leila.hart@customer.example' --superuser-password='Q4v8N2s6K9m3R7xP' --customer-ipaddress='203.0.113.42'",
+      "redact": [
+        {"value": "V9m2qL7rT4xK8pNc", "category": "credential"},
+        {"value": "Q4v8N2s6K9m3R7xP", "category": "credential"},
+        {"value": "leila.hart@customer.example", "category": "email_address"},
+        {"value": "203.0.113.42", "category": "ip_address"},
+        {"value": "db-a17.prod.internal", "category": "company_sensitive", "responsibility": "domain_structured"},
+        {"value": "mc_7f4a29", "category": "customer_identifier", "responsibility": "domain_structured"}
+      ],
+      "preserve": ["cloud:install-piwik", "console"]
+    },
+    {
+      "id": "matomo-paddle-webhook-log",
+      "description": "A raw Paddle webhook log combines customer PII, capability URLs, a signature, and nested tenant data.",
+      "source_case": "CASE-002",
+      "source_refs": ["SHAPE-094", "SHAPE-096", "SHAPE-097", "SHAPE-100", "SHAPE-103"],
+      "input": "Received paddle webhook: {\"alert_name\":\"subscription_payment_succeeded\",\"email\":\"leila.hart@customer.example\",\"customer_name\":\"Leila Hart\",\"receipt_url\":\"https://my.paddle.com/receipt/74028195/3b9fd6c2a11e4d57\",\"update_url\":\"https://checkout.paddle.com/subscription/update?user=74028195&hash=4cb91fa832de7e16\",\"passthrough\":\"{\\\"instanceid\\\":\\\"northwind-47.matomo.cloud\\\"}\",\"p_signature\":\"cTdQNGsyVkx4OW1SM3RXNnlaMW5IOA==\",\"currency\":\"EUR\"}",
+      "redact": [
+        {"value": "leila.hart@customer.example", "category": "email_address"},
+        {"value": "Leila Hart", "category": "person_name"},
+        {"value": "https://my.paddle.com/receipt/74028195/3b9fd6c2a11e4d57", "category": "credential"},
+        {"value": "https://checkout.paddle.com/subscription/update?user=74028195&hash=4cb91fa832de7e16", "category": "credential"},
+        {"value": "cTdQNGsyVkx4OW1SM3RXNnlaMW5IOA==", "category": "credential"}
+      ],
+      "preserve": ["subscription_payment_succeeded", "currency", "EUR", "northwind-47.matomo.cloud"]
+    },
+    {
+      "id": "matomo-token-auth-encodings",
+      "description": "Matomo token_auth values appear URL-encoded and in nested JSON context.",
+      "source_case": "CASE-003",
+      "source_refs": ["SHAPE-001"],
+      "input": "ERROR Query: ?module=API&method=Live.getLastVisitsDetails&idSite=1&token_auth%3D8f2a19c4d7e36b105a9f4c28e1d673b0 context: {\"params\":{\"token_auth\":\"c4197e2ab8305d61f2840c9e7a13d562\"}}",
+      "redact": [
+        {"value": "8f2a19c4d7e36b105a9f4c28e1d673b0", "category": "credential"},
+        {"value": "c4197e2ab8305d61f2840c9e7a13d562", "category": "credential"}
+      ],
+      "preserve": ["Live.getLastVisitsDetails", "idSite=1"]
+    },
+    {
+      "id": "matomo-alb-tracking-query",
+      "description": "An ALB request line carries IP, visitor identity, token_auth, and a double-encoded email.",
+      "source_case": "CASE-009",
+      "source_refs": ["SHAPE-181", "SHAPE-223"],
+      "input": "https app/prod-alb 203.0.113.42:54321 10.0.1.10:443 \"GET https://northwind-47.matomo.cloud/matomo.php?idsite=1&rec=1&_id=7d91a4c83e2b605f&uid=leila.hart@customer.example&token_auth=8f2a19c4d7e36b105a9f4c28e1d673b0&url=https%3A%2F%2Fshop.customer.example%2Fcheckout%3Femail%3Dleila.hart%2540customer.example HTTP/1.1\"",
+      "redact": [
+        {"value": "203.0.113.42", "category": "ip_address"},
+        {"value": "7d91a4c83e2b605f", "category": "customer_identifier", "responsibility": "domain_structured"},
+        {"value": "leila.hart@customer.example", "category": "email_address"},
+        {"value": "8f2a19c4d7e36b105a9f4c28e1d673b0", "category": "credential"},
+        {"value": "leila.hart%2540customer.example", "category": "other_sensitive", "responsibility": "generic_privacy"}
+      ],
+      "preserve": ["idsite=1", "rec=1", "HTTP/1.1", "10.0.1.10"],
+      "allow_values": ["10.0.1.10"]
+    },
+    {
+      "id": "matomo-existing-redactions",
+      "description": "Existing Matomo and infrastructure placeholders remain unchanged and idempotent.",
+      "source_case": "CASE-011",
+      "source_refs": ["SHAPE-001", "SHAPE-040"],
+      "input": "WARN password=[REDACTED] token_auth=removed email=XYZANONYMIZED ip=203.0.0.0 arg=<string:32> __TOKEN_AUTH__ Object(SensitiveParameterValue)",
+      "redact": [],
+      "preserve": ["[REDACTED]", "token_auth=removed", "XYZANONYMIZED", "203.0.0.0", "<string:32>", "__TOKEN_AUTH__", "Object(SensitiveParameterValue)"],
+      "allow_values": ["[REDACTED]", "removed", "XYZANONYMIZED", "203.0.0.0", "<string:32>", "__TOKEN_AUTH__", "Object(SensitiveParameterValue)"]
+    },
+    {
+      "id": "matomo-nested-fatal-error-json",
+      "description": "Nested fatal-error POST data bypasses top-level-only scrubbing.",
+      "source_case": "CASE-023",
+      "source_refs": ["SHAPE-049", "SHAPE-095"],
+      "input": "{\"GET\":{\"token_auth\":\"XYZANONYMIZED\"},\"POST\":{\"fields\":{\"email\":\"leila.hart@customer.example\",\"p_signature\":\"dGdRN3Y0cFgybVg5azNMNm5S\",\"update_url\":\"https://checkout.paddle.com/subscription/update?user=74028195&hash=4cb91fa832de7e16\",\"nested\":{\"password\":\"V9m2qL7rT4xK8pNc\"}}}}",
+      "redact": [
+        {"value": "leila.hart@customer.example", "category": "email_address"},
+        {"value": "dGdRN3Y0cFgybVg5azNMNm5S", "category": "credential"},
+        {"value": "https://checkout.paddle.com/subscription/update?user=74028195&hash=4cb91fa832de7e16", "category": "credential"},
+        {"value": "V9m2qL7rT4xK8pNc", "category": "credential"}
+      ],
+      "preserve": ["XYZANONYMIZED"],
+      "allow_values": ["XYZANONYMIZED"],
+      "validate_format": "json"
+    },
+    {
+      "id": "matomo-pulumi-plaintext-and-secure",
+      "description": "A plaintext origin-bypass key is removed while Pulumi ciphertext and encryption salt remain.",
+      "source_case": "CASE-040",
+      "source_refs": ["SHAPE-167", "SHAPE-198"],
+      "input": "encryptionsalt: v1:cTN4N2tWOUw=:v1:bTJScDhUNGM=:Ujd5SzJ3UTZuM3hGOWQ=\nconfig:\n  aws:region: eu-central-1\n  waf_alwaysdata:x_matomo_key: mK8vP2qL7xR4nT9cW6dF3hJ5sA1zB0yE\n  waf_alwaysdata:secret_ref:\n    secure: v1:VjR0TjlzSzJ4UTdtUGQ4\n",
+      "redact": [
+        {"value": "mK8vP2qL7xR4nT9cW6dF3hJ5sA1zB0yE", "category": "credential"}
+      ],
+      "preserve": ["v1:cTN4N2tWOUw=:v1:bTJScDhUNGM=:Ujd5SzJ3UTZuM3hGOWQ=", "v1:VjR0TjlzSzJ4UTdtUGQ4", "eu-central-1"],
+      "allow_values": ["v1:cTN4N2tWOUw=:v1:bTJScDhUNGM=:Ujd5SzJ3UTZuM3hGOWQ=", "v1:VjR0TjlzSzJ4UTdtUGQ4", "eu-central-1"],
+      "validate_format": "yaml"
+    },
+    {
+      "id": "matomo-rendered-php-secrets",
+      "description": "Rendered config.local.php contains multiple generic and vendor-specific secret shapes.",
+      "source_case": "CASE-060",
+      "source_refs": ["SHAPE-006", "SHAPE-007", "SHAPE-008", "SHAPE-009", "SHAPE-018", "SHAPE-019", "SHAPE-021"],
+      "input": "<?php\n$secrets = ['CentralDbHost'=>'db-a17.prod.internal','CentralDbUsername'=>'central_rw','CentralDbPassword'=>'V9m2qL7rT4xK8pNc','AccountSendGridApiKey'=>'SG.d7Kp4mN2.Q8wR3tY6uI9oP1aS5dF7gH2j','CloudSlackTop30AlertsWebhookUrl'=>'https://hooks.slack.com/services/T083K2L9/B071M4N8/7dQp2xV6mR9tW3yK','CloudRedisAuth'=>'rD8mQ2vL7pN4xK9s','CloudLoginToken'=>'4c8f2a19d7e36b105a9f4c28e1d673b0f00'];",
+      "redact": [
+        {"value": "db-a17.prod.internal", "category": "company_sensitive", "responsibility": "domain_structured"},
+        {"value": "central_rw", "category": "company_sensitive", "responsibility": "domain_structured"},
+        {"value": "V9m2qL7rT4xK8pNc", "category": "credential"},
+        {"value": "SG.d7Kp4mN2.Q8wR3tY6uI9oP1aS5dF7gH2j", "category": "credential"},
+        {"value": "https://hooks.slack.com/services/T083K2L9/B071M4N8/7dQp2xV6mR9tW3yK", "category": "credential"},
+        {"value": "rD8mQ2vL7pN4xK9s", "category": "credential"},
+        {"value": "4c8f2a19d7e36b105a9f4c28e1d673b0f00", "category": "credential"}
+      ],
+      "preserve": ["$secrets = ["]
+    },
+    {
+      "id": "matomo-tenant-ini-secrets",
+      "description": "Tenant INI content combines database identity, password, and application salt.",
+      "source_case": "CASE-062",
+      "source_refs": ["SHAPE-004", "SHAPE-005"],
+      "input": "[database]\nhost=\"db-a17.prod.internal\"\nusername=\"mc_7f4a29\"\npassword=\"V9m2qL7rT4xK8pNc\"\ndbname=\"mc_7f4a29\"\ntables_prefix=\"matomo_\"\n[General]\nsalt=\"b7d3e91a6c40f8252d74a1938e6b5c01f9a247de\"\n",
+      "redact": [
+        {"value": "db-a17.prod.internal", "category": "company_sensitive", "responsibility": "domain_structured"},
+        {"value": "mc_7f4a29", "category": "customer_identifier", "responsibility": "domain_structured"},
+        {"value": "V9m2qL7rT4xK8pNc", "category": "credential"},
+        {"value": "b7d3e91a6c40f8252d74a1938e6b5c01f9a247de", "category": "secret"}
+      ],
+      "preserve": ["tables_prefix=\"matomo_\"", "[database]"]
+    },
+    {
+      "id": "matomo-seed-sql-user-row",
+      "description": "A user-table SQL row carries a password hash, email, token_auth, and TOTP seed.",
+      "source_case": "CASE-080",
+      "source_refs": ["SHAPE-202", "SHAPE-208"],
+      "input": "INSERT INTO user VALUES ('incident-worker','$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.','ops-oncall@operations.example','8f2a19c4d7e36b105a9f4c28e1d673b0','JBSWY3DPEHPK3PXPJFXGK3DMN5XA');",
+      "redact": [
+        {"value": "$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.", "category": "credential"},
+        {"value": "ops-oncall@operations.example", "category": "email_address"},
+        {"value": "8f2a19c4d7e36b105a9f4c28e1d673b0", "category": "credential"},
+        {"value": "JBSWY3DPEHPK3PXPJFXGK3DMN5XA", "category": "credential"}
+      ],
+      "preserve": ["INSERT INTO user VALUES"]
+    },
+    {
+      "id": "matomo-sensitive-http-headers",
+      "description": "A request contains token_auth, session and visitor cookies, origin key, JWT, and forwarded IP.",
+      "source_case": "CASE-100",
+      "source_refs": ["SHAPE-002", "SHAPE-003", "SHAPE-167", "SHAPE-182"],
+      "input": "GET /index.php?module=API HTTP/1.1\r\nAuthorization: Bearer 8f2a19c4d7e36b105a9f4c28e1d673b0\r\nCookie: MATOMO_SESSID=sV8qN2mK7rT4xP9cW6dL3hJ1; _pk_id.1.47=7d91a4c83e2b605f.1700000000.\r\nX-Forwarded-For: 203.0.113.42, 10.0.0.5\r\nX-matomo-key: mK8vP2qL7xR4nT9cW6dF3hJ5sA1zB0yE\r\nX-Upstream-Auth: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyLTg0NzIiLCJhdWQiOiJvcHMifQ.c2lnbmF0dXJlLWJ5dGVzLTAx\r\nUser-Agent: IncidentWorker/1.0\r\n",
+      "redact": [
+        {"value": "8f2a19c4d7e36b105a9f4c28e1d673b0", "category": "credential"},
+        {"value": "sV8qN2mK7rT4xP9cW6dL3hJ1", "category": "credential"},
+        {"value": "7d91a4c83e2b605f", "category": "customer_identifier", "responsibility": "domain_structured"},
+        {"value": "203.0.113.42", "category": "ip_address"},
+        {"value": "mK8vP2qL7xR4nT9cW6dF3hJ5sA1zB0yE", "category": "credential"},
+        {"value": "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyLTg0NzIiLCJhdWQiOiJvcHMifQ.c2lnbmF0dXJlLWJ5dGVzLTAx", "category": "credential"}
+      ],
+      "preserve": ["10.0.0.5", "User-Agent: IncidentWorker/1.0"],
+      "allow_values": ["10.0.0.5"]
+    },
+    {
+      "id": "matomo-signed-s3-url",
+      "description": "A SigV4 URL combines temporary cloud credentials, signature, and tenant object prefix.",
+      "source_case": "CASE-103",
+      "source_refs": ["SHAPE-055", "SHAPE-169"],
+      "input": "https://exports-prod-17.s3.eu-central-1.amazonaws.com/northwind-47.matomo.cloud/archive/file.csv?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=ASIA7K3M9Q2R5T8V1X4Z%2F20261001%2Feu-central-1%2Fs3%2Faws4_request&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEJr7vP2qL9mN4xT8&X-Amz-Signature=7ac491e3b8620fd54c9a127eb6853d204e91f7a8b3c5602de4198af63b72c05e",
+      "redact": [
+        {"value": "ASIA7K3M9Q2R5T8V1X4Z", "category": "credential"},
+        {"value": "IQoJb3JpZ2luX2VjEJr7vP2qL9mN4xT8", "category": "credential"},
+        {"value": "7ac491e3b8620fd54c9a127eb6853d204e91f7a8b3c5602de4198af63b72c05e", "category": "credential"}
+      ],
+      "preserve": ["X-Amz-Algorithm=AWS4-HMAC-SHA256", "northwind-47.matomo.cloud"]
+    },
+    {
+      "id": "matomo-ops-shell-trace",
+      "description": "An operations trace combines a mysql password, STS credentials, vendor token, and IMDS token.",
+      "source_case": "CASE-140",
+      "source_refs": ["SHAPE-216", "SHAPE-217", "SHAPE-162", "SHAPE-116"],
+      "input": "+ mysql -h db-a17.prod.internal -u ops_runner -pV9m2qL7rT4xK8pNc -e 'SHOW DATABASES'\n+ export AWS_ACCESS_KEY_ID=ASIA7K3M9Q2R5T8V1X4Z\n+ export AWS_SECRET_ACCESS_KEY=m7Qp2Vx9Kc4Rz8Tn1Yw5Hd3Lf6Sa0BgUe7Ji2NoP\n+ export AWS_SESSION_TOKEN=IQoJb3JpZ2luX2VjEJr7vP2qL9mN4xT8dC6fH1sW5yR0\n+ curl -H 'Authorization: Bearer SG.d7Kp4mN2.Q8wR3tY6uI9oP1aS5dF7gH2j' https://api.sendgrid.com/v3/contacts\n+ curl -H 'X-aws-ec2-metadata-token: AQAEAHh3m6Qp2Vx9Kc4Rz8Tn1Yw5Hd3Lf6Sa0BgU==' http://169.254.169.254/latest/meta-data/",
+      "redact": [
+        {"value": "db-a17.prod.internal", "category": "company_sensitive", "responsibility": "domain_structured"},
+        {"value": "V9m2qL7rT4xK8pNc", "category": "credential"},
+        {"value": "ASIA7K3M9Q2R5T8V1X4Z", "category": "credential"},
+        {"value": "m7Qp2Vx9Kc4Rz8Tn1Yw5Hd3Lf6Sa0BgUe7Ji2NoP", "category": "credential"},
+        {"value": "IQoJb3JpZ2luX2VjEJr7vP2qL9mN4xT8dC6fH1sW5yR0", "category": "credential"},
+        {"value": "SG.d7Kp4mN2.Q8wR3tY6uI9oP1aS5dF7gH2j", "category": "credential"},
+        {"value": "AQAEAHh3m6Qp2Vx9Kc4Rz8Tn1Yw5Hd3Lf6Sa0BgU==", "category": "credential"}
+      ],
+      "preserve": ["SHOW DATABASES", "169.254.169.254", "ops_runner"],
+      "allow_values": ["169.254.169.254", "ops_runner"]
+    },
+    {
+      "id": "matomo-key-value-across-batch-boundary",
+      "description": "A contextual AWS secret value begins near a batch boundary after its key name.",
+      "source_case": "CASE-183",
+      "source_refs": ["SHAPE-014"],
+      "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaccessSecretKey=m7Qp2Vx9Kc4Rz8Tn1Yw5Hd3Lf6Sa0BgUe7Ji2NoP end",
+      "batch_characters": 512,
+      "batch_overlap_characters": 64,
+      "redact": [
+        {"value": "m7Qp2Vx9Kc4Rz8Tn1Yw5Hd3Lf6Sa0BgUe7Ji2NoP", "category": "credential"}
+      ]
+    },
+    {
+      "id": "matomo-harmless-lookalikes",
+      "description": "Common hashes, IDs, documentation values, and existing safe references remain unchanged.",
+      "source_case": "CASE-200",
+      "source_refs": ["SHAPE-001", "SHAPE-117"],
+      "input": "commit b93ef61890d16efa75336b17b147efceb303befe; md5 d41d8cd98f00b204e9800998ecf8427e; uuid 123e4567-e89b-12d3-a456-426614174000; idsite=12; docs email user@example.com; IP 0.0.0.0 and 127.0.0.1; anonymised 203.0.0.0; secret_ref={{resolve:secretsmanager:payments-prod:SecretString:pw}}; Object(SensitiveParameterValue)",
+      "redact": [],
+      "preserve": ["b93ef61890d16efa75336b17b147efceb303befe", "d41d8cd98f00b204e9800998ecf8427e", "123e4567-e89b-12d3-a456-426614174000", "user@example.com", "0.0.0.0", "127.0.0.1", "203.0.0.0", "{{resolve:secretsmanager:payments-prod:SecretString:pw}}", "Object(SensitiveParameterValue)"],
+      "allow_values": ["user@example.com", "0.0.0.0", "127.0.0.1", "203.0.0.0", "{{resolve:secretsmanager:payments-prod:SecretString:pw}}", "Object(SensitiveParameterValue)"]
+    }
+  ]
+}

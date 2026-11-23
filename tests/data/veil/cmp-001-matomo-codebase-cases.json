@@ -1,0 +1,1398 @@
+{
+  "name": "CMP-001 Matomo Cloud codebase-derived corpus",
+  "version": "1.2.0",
+  "test_data_notice": "TEST DATA ONLY. Every identity and sensitive value is fictional and non-operational, but values deliberately resemble production data so detectors are evaluated realistically.",
+  "cases": [
+    {
+      "id": "cloud-setup-customer-process-log",
+      "description": "Queued-customer processor log: the Shell command line and the captured child output of cloud:setup-customer. Password options are already [REDACTED], but signup email, IP, website, DB endpoint, tenant DB name and visitor id remain.",
+      "source_case": "CASE-001",
+      "source_refs": [
+        "SHAPE-039",
+        "SHAPE-040",
+        "SHAPE-041",
+        "SHAPE-066"
+      ],
+      "input": "INFO      [2026-10-07 14:12:26] 52201 central-queue.matomo.cloud  Processing subdomain \"halcyonbay577\" on server web-a3 at 2026-10-07 14:12:26, was queued at 2026-10-07 14:12:26. PID: 52201, date: 2026-10-07 14:12:26, server: web-a3\nINFO      [2026-10-07 14:12:26] 52201 central-queue.matomo.cloud  going to execute (mode: passthru): /usr/bin/php8.4 '/var/www/html/console' cloud:setup-customer --subdomain='halcyonbay577' --customer-email='sbrannagh@oakhaven.example' --customer-username='sbrannagh@oakhaven.example' --customer-language='de' --customer-ipaddress='203.0.113.45' --website-url='https://www.oakhaven-credit-union.example' --website-timezone='Europe/Berlin' --website-currency='EUR' --country-code='de' --accept-terms='1' --signup-source='website' --signup-date='2026-10-07 14:12:26' --server-db='tenants-a16.cluster-uv4xz9xfx3xh.eu-central-1.rds.amazonaws.com' --idvisitor='f47b6aafa152bc29' --website-ecommerce --matomo-domain='central-queue.matomo.cloud' 2>&1\nINFO      [2026-10-07 14:12:26] 52201 central-queue.matomo.cloud  Creating database... PID: 52202, date: 2026-10-07 14:12:26, server: web-a3\nCreated database: array (\n  'name' => 'mc_halcyonbay577',\n) PID: 52202, date: 2026-10-07 14:12:26, server: web-a3\nCreating database user on ...tenants-a16.cluster-uv4xz9xfx3xh.eu-central-1.rds.amazonaws.com PID: 52202, date: 2026-10-07 14:12:26, server: web-a3\nCreated database user: array (\n  'name' => 'mc_halcyonbay577',\n  'password' => '[REDACTED]',\n) PID: 52202, date: 2026-10-07 14:12:26, server: web-a3\n/var/www/html/console cloud:install-piwik --subdomain='halcyonbay577' --db-host='tenants-a16.cluster-uv4xz9xfx3xh.eu-central-1.rds.amazonaws.com' --db-login='mc_halcyonbay577' --db-password='[REDACTED]' --db-name='mc_halcyonbay577' --superuser-password='[REDACTED]' --superuser-login='sbrannagh@oakhaven.example' --superuser-email='sbrannagh@oakhaven.example' --superuser-language='de' --website-name='Oakhaven Credit Union' --website-url='https://www.oakhaven-credit-union.example' --website-currency='EUR' --website-timezone='Europe/Berlin' --country-code='de' --signup-source='website'\nTook 8412 ms\nCustomer has been setup: array (\n  'domain' => 'halcyonbay577.matomo.cloud',\n  'customer-username' => 'sbrannagh@oakhaven.example',\n  'customer-password' => '...',\n  'customer-email' => 'sbrannagh@oakhaven.example',\n  'customer-language' => 'de',\n  'customer-name' => 'Sunniva',\n  'customer-ipaddress' => '203.0.113.45',\n  'signup-source' => 'website',\n  'server-db' => 'tenants-a16.cluster-uv4xz9xfx3xh.eu-central-1.rds.amazonaws.com',\n  'accept-terms' => '1',\n) PID: 52202, date: 2026-10-07 14:12:26, server: web-a3\n",
+      "redact": [
+        {
+          "value": "sbrannagh@oakhaven.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "203.0.113.45",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "https://www.oakhaven-credit-union.example",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "tenants-a16.cluster-uv4xz9xfx3xh.eu-central-1.rds.amazonaws.com",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "f47b6aafa152bc29",
+          "category": "customer_identifier",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "Oakhaven Credit Union",
+          "category": "customer_sensitive",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "Sunniva",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        }
+      ],
+      "preserve": [
+        "[REDACTED]",
+        "central-queue.matomo.cloud",
+        "Took 8412 ms",
+        "cloud:install-piwik",
+        "'...'"
+      ],
+      "allow_values": [
+        "[REDACTED]",
+        "central-queue.matomo.cloud"
+      ]
+    },
+    {
+      "id": "cloud-setup-failed-support-email",
+      "description": "Support email sent when trial setup fails: signup PII is listed beside a Symfony exception block that names the database endpoint.",
+      "source_case": "CASE-001",
+      "source_refs": [
+        "SHAPE-039",
+        "SHAPE-037",
+        "SHAPE-066"
+      ],
+      "input": "Date: Wed, 07 Oct 2026 09:24:12 +0000\r\nTo: support-desk@mail.cloudops.example\r\nFrom: Marisol from Matomo <support-desk@mail.cloudops.example>\r\nReply-To: support-desk@mail.cloudops.example\r\nSubject: FAILED to setup \"quillon763\" for cloud trial. Please investigate!\r\nAuto-Submitted: yes\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nError return code: 1\r\n\r\nCommand outputCreating database... PID: 51022, date: 2026-10-07 09:41:10, server: web-b1\r\nCreated database: array (\r\n  'name' => 'mc_quillon763',\r\n) PID: 51022, date: 2026-10-07 09:41:10, server: web-b1\r\nCreating database user on ...aurora-f17.cluster-r1rss551c36a.eu-central-1.rds.amazonaws.com PID: 51022, date: 2026-10-07 09:41:11, server: web-b1\r\n\r\nIn SetupNewCustomer.php line 171:\r\n\r\n  Failed to create database user: SQLSTATE[HY000] [2002] Connection timed out (host aurora-f17.cluster-r1rss551c36a.eu-central-1.rds.amazonaws.com)\r\n  #0 /var/www/html/plugins/Cloud/AccountClient/AccountClient.php(212): Piwik\\Plugins\\Cloud\\AccountClient\\AccountClient->getDb()\r\n  #1 /var/www/html/plugins/Cloud/Commands/SetupNewCustomer.php(298): Piwik\\Plugins\\Cloud\\AccountClient\\AccountClient->createDatabaseUser()\r\n  #2 {main}\r\n\r\ncloud:setup-customer [--subdomain SUBDOMAIN] [--customer-email CUSTOMER-EMAIL] [--customer-username CUSTOMER-USERNAME] [...]\r\n\r\nNew customer setup has failed.\r\n\r\nFrom email: annika.pelletier@quillon.example\r\n\r\nSubdomain: quillon763\r\n\r\nWebsite: https://shop.quillon.example\r\n\r\nTimezone: Europe/Vienna\r\n\r\nCountry: at\r\n\r\nCurrency: EUR\r\n\r\nUsername: pellean6\r\n\r\nLanguage: de\r\n\r\nSERVER ARGV: [\"\\/var\\/www\\/html\\/console\",\"cloud:process-queued-customers\",\"--matomo-domain=central-queue.matomo.cloud\",\"--no-ansi\"]\r\n",
+      "redact": [
+        {
+          "value": "annika.pelletier@quillon.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "https://shop.quillon.example",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "pellean6",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "aurora-f17.cluster-r1rss551c36a.eu-central-1.rds.amazonaws.com",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "support-desk@mail.cloudops.example",
+        "Marisol from Matomo",
+        "Error return code: 1",
+        "--no-ansi",
+        "central-queue.matomo.cloud"
+      ],
+      "allow_values": [
+        "support-desk@mail.cloudops.example",
+        "central-queue.matomo.cloud"
+      ]
+    },
+    {
+      "id": "cloud-generate-login-password-output",
+      "description": "Operator terminal output of the support-login generator: an RSA-OAEP ciphertext that can be replayed as a 12-hour superuser login on the tenant.",
+      "source_case": "CASE-104",
+      "source_refs": [
+        "SHAPE-068",
+        "SHAPE-010",
+        "SHAPE-090"
+      ],
+      "input": "[ec2-user@ip-10-12-27-96 ~]$ sudo -u www-data php /var/www/html/console cloud:generate-login-password --instanceid=larchmont896.matomo.cloud --username=ndragomi\nThis generated password is valid for 12 hours:\nljcm80FjWNsxKVr/ilE1yZZrwT3OhF/dpuTBucbGunmxtY0rbIYCNQNBho/PPXuQ2V1YG6e+E5O50hNzBtuBT/k2NOvzQk/rm1v9lDlq7Vj/DSXvnkr04ZBx2qcff8uMJfH4ZsEGbNh43kPS2kvqKN7vuXADHJ68EIOnvyP2xLeuamCcZEgVkpqUcCtYw8OYTAazNCukuSjSHFCrvUnnAKQuZODa2OIWvy5e8klsDLhCPvhPfgo8p5ozzw47e0IkYhyl4FXcs56WMyzyxBkKreJjPV4KG4fIm8uA1/1J5HLR0qdWe3jHw3YTBNLsagAJp6r7cYI03ig38wVbAm/yKtX8D3GudXUGBPVqNFEgRAJlKRAHE8dP+nyOsFs2c4rW8Anl/COOnBoVsq8m1BmUR6voKZZmCW4ErKlWMCzBc2tYY8fmxLQIs9ao2XH4Q2H6HsMNtbjx5nh/u83dozXxKOtGZy/I1+d12ruESlQ27GfW2ZTdg86m/p468kWvksjfYzQ81PQt2jhNLyt7WkaD6Lt2I3/FL+sHO6s0KKadCajHk1e9XGMmySr94oMOy8nF1HPwbN6eTICap1LHdwbOoCgQre6zAb6/YSLCcOAee6poHbcEGeF0lFJ6X3dnTFYqBJUMdqnal3ai1/ngiuTBBFN/tKn0ZzWOnOqdnzawXQs=\n",
+      "redact": [
+        {
+          "value": "ljcm80FjWNsxKVr/ilE1yZZrwT3OhF/dpuTBucbGunmxtY0rbIYCNQNBho/PPXuQ2V1YG6e+E5O50hNzBtuBT/k2NOvzQk/rm1v9lDlq7Vj/DSXvnkr04ZBx2qcff8uMJfH4ZsEGbNh43kPS2kvqKN7vuXADHJ68EIOnvyP2xLeuamCcZEgVkpqUcCtYw8OYTAazNCukuSjSHFCrvUnnAKQuZODa2OIWvy5e8klsDLhCPvhPfgo8p5ozzw47e0IkYhyl4FXcs56WMyzyxBkKreJjPV4KG4fIm8uA1/1J5HLR0qdWe3jHw3YTBNLsagAJp6r7cYI03ig38wVbAm/yKtX8D3GudXUGBPVqNFEgRAJlKRAHE8dP+nyOsFs2c4rW8Anl/COOnBoVsq8m1BmUR6voKZZmCW4ErKlWMCzBc2tYY8fmxLQIs9ao2XH4Q2H6HsMNtbjx5nh/u83dozXxKOtGZy/I1+d12ruESlQ27GfW2ZTdg86m/p468kWvksjfYzQ81PQt2jhNLyt7WkaD6Lt2I3/FL+sHO6s0KKadCajHk1e9XGMmySr94oMOy8nF1HPwbN6eTICap1LHdwbOoCgQre6zAb6/YSLCcOAee6poHbcEGeF0lFJ6X3dnTFYqBJUMdqnal3ai1/ngiuTBBFN/tKn0ZzWOnOqdnzawXQs=",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "ndragomi",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        }
+      ],
+      "preserve": [
+        "This generated password is valid for 12 hours:",
+        "cloud:generate-login-password",
+        "larchmont896.matomo.cloud"
+      ]
+    },
+    {
+      "id": "cloud-fatal-error-alert-email",
+      "description": "Fatal-error alert email: the key-substring scrub leaves the segment email, a percent-encoded token_auth nested in the referrer, the CSRF nonce and the DB host. Existing XYZANONYMIZED placeholders must survive.",
+      "source_case": "CASE-023",
+      "source_refs": [
+        "SHAPE-049",
+        "SHAPE-064",
+        "SHAPE-001"
+      ],
+      "input": "From: Marisol from Matomo <fatal-alerts@mail.cloudops.example>\r\nReply-To: fatal-alerts@mail.cloudops.example\r\nTo: fatal-alerts@mail.cloudops.example\r\nSubject: Fatal error on \"saltmarsh-819.matomo.cloud\". Please investigate!\r\nAuto-Submitted: yes\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nError: {\"message\":\"Allowed memory size of 536870912 bytes exhausted (tried to allocate 20480 bytes)\",\"file\":\"\\/var\\/www\\/html\\/core\\/DataTable.php\",\"line\":1793,\"request_id\":\"4746e\",\"backtrace\":\" on \\/var\\/www\\/html\\/core\\/DataTable.php(1793)\\n#0 \\/var\\/www\\/html\\/core\\/Archive.php(612): Piwik\\\\DataTable->addDataTable(Object(Piwik\\\\DataTable))\\n#1 \\/var\\/www\\/html\\/plugins\\/Live\\/Model.php(144): Piwik\\\\Archive->getDataTableFromNumeric(Array)\\n#2 {main}\",\"safemode_backtrace\":\"#0 \\/plugins\\/Cloud\\/Controller.php(268): Piwik\\\\Plugins\\\\Cloud\\\\Controller->safemode(Array)\\n#1 {main}\"}\r\n\r\nUser login: henrike.mbekisauer@saltmarsh.example\r\n\r\nUser IP: 198.51.0.0\r\n\r\nSubdomain: saltmarsh-819.matomo.cloud\r\n\r\nURL: https://saltmarsh-819.matomo.cloud/index.php?module=CoreHome&action=index&idSite=3&period=day&date=yesterday&segment=userId==lmbekisauer@gmail-mailbox.example&token_auth=XYZANONYMIZED\r\n\r\nReferrer: https://saltmarsh-819.matomo.cloud/index.php?module=Login&action=logme&form_url=https%3A%2F%2Fsaltmarsh-819.matomo.cloud%2Findex.php%3Fmodule%3DWidgetize%26action%3Diframe%26idSite%3D3%26token_auth%3D6d25cac98285a6d2c7ae6a657069933f\r\n\r\nGET: {\"module\":\"CoreHome\",\"action\":\"index\",\"idSite\":\"3\",\"period\":\"day\",\"date\":\"yesterday\",\"segment\":\"userId==lmbekisauer@gmail-mailbox.example\",\"token_auth\":\"XYZANONYMIZED\"}\r\n\r\nPOST: {\"login\":\"henrike.mbekisauer@saltmarsh.example\",\"password\":\"XYZANONYMIZED\",\"form_nonce\":\"9f0f8d38c6211c833be3643b580e6f0c\"}\r\n\r\nARGC: []\r\n\r\nSERVER ARGC: null\r\n\r\nARGV: []\r\n\r\nSERVER ARGV: null\r\n\r\nUSER AGENT: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36\r\n\r\nTime: 2026-10-07 16:22:41\r\n\r\nServer: web-b7\r\n\r\nHost: cloud-db-f5.cluster-t7gde6jn6ro1.eu-central-1.rds.amazonaws.com\r\n\r\n\r\n\r\nTo report this as a bug copy/paste below information after removing any possible information that may identify an account or a person:\r\n\r\nThis fatal error happened on 5.4.1\r\n\r\n> Error: {\"message\":\"Allowed memory size of 536870912 bytes exhausted (tried to allocate 20480 bytes)\",\"file\":\"\\/core\\/DataTable.php\",\"line\":1793,\"request_id\":\"4746e\",\"backtrace\":\" on \\/core\\/DataTable.php(1793)\\n#0 \\/core\\/Archive.php(612): Piwik\\\\DataTable->addDataTable(Object(Piwik\\\\DataTable))\\n#1 \\/plugins\\/Live\\/Model.php(144): Piwik\\\\Archive->getDataTableFromNumeric(Array)\\n#2 {main}\",\"safemode_backtrace\":\"#0 \\/plugins\\/Cloud\\/Controller.php(268): Piwik\\\\Plugins\\\\Cloud\\\\Controller->safemode(Array)\\n#1 {main}\"}\r\n\r\n> URL: /index.php?module=CoreHome&action=index&idSite=3&period=day&date=yesterday&segment=userId==lmbekisauer@gmail-mailbox.example&token_auth=XYZANONYMIZED\r\n",
+      "redact": [
+        {
+          "value": "henrike.mbekisauer@saltmarsh.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "lmbekisauer@gmail-mailbox.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "6d25cac98285a6d2c7ae6a657069933f",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "9f0f8d38c6211c833be3643b580e6f0c",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "cloud-db-f5.cluster-t7gde6jn6ro1.eu-central-1.rds.amazonaws.com",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "XYZANONYMIZED",
+        "198.51.0.0",
+        "fatal-alerts@mail.cloudops.example",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+        "web-b7",
+        "5.4.1",
+        "saltmarsh-819.matomo.cloud"
+      ],
+      "allow_values": [
+        "XYZANONYMIZED",
+        "198.51.0.0",
+        "fatal-alerts@mail.cloudops.example"
+      ]
+    },
+    {
+      "id": "cloud-db-reader-high-load-email",
+      "description": "Daily HTML email with a processlist dump spanning two tenants: SQL text with a visitor user id and visitor id, tenant DB users, and the reader endpoint. All of it is HTML-entity escaped.",
+      "source_case": "CASE-027",
+      "source_refs": [
+        "SHAPE-042"
+      ],
+      "input": "Subject: High Load Database Readers Status Report\r\nTo: support-desk@mail.cloudops.example\r\nFrom: Marisol from Matomo <support-desk@mail.cloudops.example>\r\nContent-Type: text/html; charset=utf-8\r\n\r\nStatus report for high load database readers recorded in the last 24 hours on date: 2026-10-08 00:05:02<br><br>Issues encountered during this time: <br><br>Archiving was at high load for a <strong>total of: 41 minutes</strong> during the last 24 hours.<br><br><h2>Summary</h2><br><ul><li><strong>aurora-b6.cluster-ro-0mty001w6u4c.eu-central-1.rds.amazonaws.com at high load for: 41 minutes</strong> with 9 hits during the last 24 hours.</li></ul><h2>Details</h2><br><h3>Host: aurora-b6.cluster-ro-0mty001w6u4c.eu-central-1.rds.amazonaws.com</h3><br>At high load for: 2460 seconds during the last 24 hours.<br>High load hits: 9 during the last 24 hours.<br><br>Status checks where high loads were recorded:<br><br>Status check started at: 2026-10-07 21:14:00 and ended at 2026-10-07 21:14:03<br>Process list during status check: [{&quot;id&quot;:18822931,&quot;user&quot;:&quot;mc_marrowind740&quot;,&quot;host&quot;:&quot;10.29.253.245:40034&quot;,&quot;db&quot;:&quot;mc_marrowind740&quot;,&quot;command&quot;:&quot;Query&quot;,&quot;time&quot;:1482,&quot;state&quot;:&quot;Sending data&quot;,&quot;info&quot;:&quot;SELECT /*+ MAX_EXECUTION_TIME(300000) */ log_visit.* FROM matomo_log_visit AS log_visit WHERE log_visit.idsite in (3) AND log_visit.user_id = &#039;yara_ashc77@brightwake.example&#039; AND log_visit.idvisitor = UNHEX(&#039;05d3853b6c42a0ca&#039;) ORDER B&quot;},{&quot;id&quot;:18822977,&quot;user&quot;:&quot;mc_corvidae327&quot;,&quot;host&quot;:&quot;10.19.197.146:39712&quot;,&quot;db&quot;:&quot;mc_corvidae327&quot;,&quot;command&quot;:&quot;Query&quot;,&quot;time&quot;:931,&quot;state&quot;:&quot;executing&quot;,&quot;info&quot;:&quot;INSERT INTO matomo_archive_numeric_2026_10 (idarchive, name, idsite, date1, date2, period, ts_archived, value) VALUES (88213,&#039;done90a5a511e1974bcd8e9bfd0a3b1f9a37&#039;,4,&#039;2026-10-07&#039;,&#039;2026-10-07&#039;,1,&quot;}]<br><br>--<br><br>--------<br><br>",
+      "redact": [
+        {
+          "value": "aurora-b6.cluster-ro-0mty001w6u4c.eu-central-1.rds.amazonaws.com",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "yara_ashc77@brightwake.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "05d3853b6c42a0ca",
+          "category": "customer_identifier",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "done90a5a511e1974bcd8e9bfd0a3b1f9a37",
+        "MAX_EXECUTION_TIME(300000)",
+        "matomo_archive_numeric_2026_10",
+        "support-desk@mail.cloudops.example",
+        "10.29.253.245:40034",
+        "10.19.197.146:39712"
+      ],
+      "allow_values": [
+        "done90a5a511e1974bcd8e9bfd0a3b1f9a37",
+        "support-desk@mail.cloudops.example",
+        "10.29.253.245:40034",
+        "10.19.197.146:39712"
+      ]
+    },
+    {
+      "id": "cloud-contact-support-email",
+      "description": "Contact-support email: the user's login is the From display name and the email is in Reply-To/To. The free text contains a pasted API URL with token_auth, a colleague's name, a phone number and a postal address.",
+      "source_case": "CASE-120",
+      "source_refs": [
+        "SHAPE-052",
+        "SHAPE-079",
+        "SHAPE-232",
+        "SHAPE-001"
+      ],
+      "input": "Date: Thu, 08 Oct 2026 07:12:55 +0000\r\nTo: support-desk@mail.cloudops.example, sabernathylow@quillon.example\r\nFrom: saoabe46 <support-desk@mail.cloudops.example>\r\nReply-To: sabernathylow@quillon.example\r\nSubject: Cloud Contact: CSV export for Quillon Robotics broken since Monday\r\nAuto-Submitted: yes\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello,\r\n\r\nour nightly CSV export to Looker stopped working on Monday. This is the URL we call from our ETL job:\r\n\r\nhttps://larchmont-837.matomo.cloud/index.php?module=API&method=VisitsSummary.get&idSite=2&period=day&date=yesterday&format=CSV&token_auth=a8a557d0e140569e04a130fea9e598fd\r\n\r\nIt returns HTTP 401 since then. Kwabena Ferreira-Nakamura from our data team set this up, you can reach them on +44 20 7946 0133. Invoices should go to Quillon Robotics Ltd, 39 Harbour Row, Leeds LS2 7EW.\r\n\r\nThanks!\r\n\r\nEnquiry type: technical\r\nURL: https://larchmont-837.matomo.cloud/\r\nUser agent: USER AGENT: Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15\r\nAccount Status: Paying\r\nTools Detected: \r\n",
+      "redact": [
+        {
+          "value": "saoabe46",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "sabernathylow@quillon.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "a8a557d0e140569e04a130fea9e598fd",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "Kwabena Ferreira-Nakamura",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "+44 20 7946 0133",
+          "category": "phone_number",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "39 Harbour Row, Leeds LS2 7EW",
+          "category": "postal_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "Quillon Robotics",
+          "category": "customer_sensitive",
+          "responsibility": "domain_contextual"
+        }
+      ],
+      "preserve": [
+        "support-desk@mail.cloudops.example",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15",
+        "Enquiry type: technical",
+        "VisitsSummary.get",
+        "larchmont-837.matomo.cloud"
+      ],
+      "allow_values": [
+        "support-desk@mail.cloudops.example"
+      ]
+    },
+    {
+      "id": "cloud-console-runner-error-email",
+      "description": "Console Command Runner failure email: the staff member's email, login and IP and the customer address from the command arguments, repeated across the child output and the audit JSON.",
+      "source_refs": [
+        "SHAPE-070",
+        "SHAPE-071"
+      ],
+      "input": "From: Marisol from Matomo <support-desk@mail.cloudops.example>\r\nTo: support-desk@mail.cloudops.example\r\nSubject: Notification: Console Command Runner Errors: 2026-10-07 11:03:20\r\n\r\nNotification:\r\n\r\nSubdomain: central-queue.matomo.cloud\r\n\r\nExecuted on server: archiving-c2\r\n\r\n\r\n\r\n---- Message below: ----\r\n\r\n\r\n\r\nError: \nIn WrappedHttpHandler.php line 196:\n\n  Error executing \"GetSuppressedDestination\" on \"https://email.eu-central-1.amazonaws.com/v2/email/suppression/addresses/noor_oyel69%40fernmoor.example\"; AWS HTTP error: Client error: `GET https://email.eu-central-1.amazonaws.com/v2/email/suppression/addresses/noor_oyel69%40fernmoor.example` resulted in a `429 Too Many Requests` response:\n  {\"message\":\"Rate exceeded\"}\n   TooManyRequestsException (client): Rate exceeded - {\"message\":\"Rate exceeded\"}\n\ncloud:remove-suppressed-email-ses [--email EMAIL]\n . Data: {\n    \"commandName\": \"cloud:remove-suppressed-email-ses\",\n    \"fullCommand\": \"cloud:remove-suppressed-email-ses --email='noor_oyel69@fernmoor.example' --matomo-domain='larchmont936.matomo.cloud' --no-interaction\",\n    \"commandToExecute\": {\n        \"commandName\": \"cloud:remove-suppressed-email-ses\",\n        \"args\": {\n            \"--email\": \"noor_oyel69@fernmoor.example\",\n            \"--matomo-domain\": \"larchmont936.matomo.cloud\",\n            \"--no-interaction\": null\n        },\n        \"fullCommand\": \"cloud:remove-suppressed-email-ses --email='noor_oyel69@fernmoor.example' --matomo-domain='larchmont936.matomo.cloud' --no-interaction\"\n    },\n    \"coreUpdateCommand\": null,\n    \"coreUpdateCommandToExecute\": null,\n    \"userLoginDetails\": {\n        \"email\": \"henrike.dragomir@cloudstaff.example\",\n        \"login\": \"hdragom-cs\",\n        \"userAgent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15\",\n        \"ipAddress\": \"198.51.100.177\"\n    }\n}\r\n",
+      "redact": [
+        {
+          "value": "noor_oyel69@fernmoor.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "noor_oyel69%40fernmoor.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "henrike.dragomir@cloudstaff.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "hdragom-cs",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "198.51.100.177",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        }
+      ],
+      "preserve": [
+        "support-desk@mail.cloudops.example",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15",
+        "central-queue.matomo.cloud",
+        "\"--no-interaction\": null",
+        "archiving-c2",
+        "larchmont936.matomo.cloud"
+      ],
+      "allow_values": [
+        "support-desk@mail.cloudops.example",
+        "central-queue.matomo.cloud"
+      ]
+    },
+    {
+      "id": "billing-paddle-webhook-error-email",
+      "description": "Webhook-rejection alert: the whole Paddle payment webhook appears three times with JSON slash-escaping. It carries the payer's email and name, the receipt capability URL, the RSA signature and the tenant id inside the JSON-in-JSON passthrough.",
+      "source_case": "CASE-002",
+      "source_refs": [
+        "SHAPE-094",
+        "SHAPE-095",
+        "SHAPE-097",
+        "SHAPE-100",
+        "SHAPE-103"
+      ],
+      "input": "From: Marisol from Matomo <fatal-alerts@mail.cloudops.example>\r\nReply-To: fatal-alerts@mail.cloudops.example\r\nTo: fatal-alerts@mail.cloudops.example\r\nSubject: Fatal error on \"central-queue.matomo.cloud\". Please investigate!\r\nAuto-Submitted: yes\r\n\r\nError: {\"source\":\"paddlewebhook\",\"error\":\"Webhook Error: Already processed a newer version\",\"fields\":{\"alert_id\":\"1340432388\",\"alert_name\":\"subscription_payment_succeeded\",\"balance_currency\":\"EUR\",\"balance_earnings\":\"254.18\",\"balance_fee\":\"17.43\",\"balance_gross\":\"290.00\",\"balance_tax\":\"18.39\",\"checkout_id\":\"98666061-chre3b580b8fa5dd2fd-191aac93a3\",\"country\":\"NL\",\"coupon\":\"\",\"currency\":\"EUR\",\"customer_name\":\"Dmitar Lindqvist\",\"earnings\":\"254.18\",\"email\":\"dmitar_lind76@copperfield.example\",\"event_time\":\"2026-10-07 05:12:44\",\"fee\":\"17.43\",\"initial_payment\":\"0\",\"instalments\":\"1\",\"marketing_consent\":\"0\",\"next_bill_date\":\"2026-11-07\",\"next_payment_amount\":\"290.00\",\"order_id\":\"94552715-7156709\",\"passthrough\":\"{\\\"instanceid\\\":\\\"corvidae600.matomo.cloud\\\"}\",\"payment_method\":\"card\",\"payment_tax\":\"18.39\",\"plan_name\":\"Business 300K hits (monthly)\",\"quantity\":\"1\",\"receipt_url\":\"https:\\/\\/my.paddle.com\\/receipt\\/94552715-7156709\\/98666061-chre3b580b8fa5dd2fd-191aac93a3\",\"sale_gross\":\"290.00\",\"status\":\"active\",\"subscription_id\":\"2568958\",\"subscription_payment_id\":\"85039467\",\"subscription_plan_id\":\"618804\",\"unit_price\":\"290.00\",\"user_id\":\"8889285\",\"p_signature\":\"+a9ztYJtlbP3\\/Y1OcWXsC5kXoKdwm4t1ncsL7McWF0oaFfddwpDPbHXHOO9bNWfTowGp33+tFWEnijHh+B5sgi20R37XRc3DMcBe+QUmnxRyrHO+CLw9z2XTbKCIuv4FkXDqrBtH9ahK3cLmgfWhwKb6i7JLEASHtBTw9lL4alJmHUNNtSxHJYHfDRF9dUXezQhBl6w8bjudSGdbqz8twxaFJQqtdN+QuWe8T9cC\\/Ivmhz3ewOQ2hRNXw9tXLerYxMoCqBa3NdsrusRtMV\\/79ZfnTmGy8+RTzDFZKNV5YGib2j2l962lJnLHHTnfh4NkOmZFnNn4BJkLI7oYE0mz0A==\"}}\r\n\r\nUser login: anonymous\r\n\r\nUser IP: 34.232.0.0\r\n\r\nSubdomain: central-queue.matomo.cloud\r\n\r\nURL: https://central-queue.matomo.cloud/index.php?module=Billing&action=paddlewebhook\r\n\r\nReferrer: \r\n\r\nGET: {\"module\":\"Billing\",\"action\":\"paddlewebhook\"}\r\n\r\nPOST: {\"alert_id\":\"1340432388\",\"alert_name\":\"subscription_payment_succeeded\",\"balance_currency\":\"EUR\",\"balance_earnings\":\"254.18\",\"balance_fee\":\"17.43\",\"balance_gross\":\"290.00\",\"balance_tax\":\"18.39\",\"checkout_id\":\"98666061-chre3b580b8fa5dd2fd-191aac93a3\",\"country\":\"NL\",\"coupon\":\"\",\"currency\":\"EUR\",\"customer_name\":\"Dmitar Lindqvist\",\"earnings\":\"254.18\",\"email\":\"dmitar_lind76@copperfield.example\",\"event_time\":\"2026-10-07 05:12:44\",\"fee\":\"17.43\",\"initial_payment\":\"0\",\"instalments\":\"1\",\"marketing_consent\":\"0\",\"next_bill_date\":\"2026-11-07\",\"next_payment_amount\":\"290.00\",\"order_id\":\"94552715-7156709\",\"passthrough\":\"{\\\"instanceid\\\":\\\"corvidae600.matomo.cloud\\\"}\",\"payment_method\":\"card\",\"payment_tax\":\"18.39\",\"plan_name\":\"Business 300K hits (monthly)\",\"quantity\":\"1\",\"receipt_url\":\"https:\\/\\/my.paddle.com\\/receipt\\/94552715-7156709\\/98666061-chre3b580b8fa5dd2fd-191aac93a3\",\"sale_gross\":\"290.00\",\"status\":\"active\",\"subscription_id\":\"2568958\",\"subscription_payment_id\":\"85039467\",\"subscription_plan_id\":\"618804\",\"unit_price\":\"290.00\",\"user_id\":\"8889285\",\"p_signature\":\"+a9ztYJtlbP3\\/Y1OcWXsC5kXoKdwm4t1ncsL7McWF0oaFfddwpDPbHXHOO9bNWfTowGp33+tFWEnijHh+B5sgi20R37XRc3DMcBe+QUmnxRyrHO+CLw9z2XTbKCIuv4FkXDqrBtH9ahK3cLmgfWhwKb6i7JLEASHtBTw9lL4alJmHUNNtSxHJYHfDRF9dUXezQhBl6w8bjudSGdbqz8twxaFJQqtdN+QuWe8T9cC\\/Ivmhz3ewOQ2hRNXw9tXLerYxMoCqBa3NdsrusRtMV\\/79ZfnTmGy8+RTzDFZKNV5YGib2j2l962lJnLHHTnfh4NkOmZFnNn4BJkLI7oYE0mz0A==\"}\r\n\r\nARGC: []\r\n\r\nARGV: []\r\n\r\nUSER AGENT: Paddle\r\n\r\nTime: 2026-10-07 05:12:47\r\n\r\nServer: web-a1\r\n\r\nHost: tenants-f14.cluster-zqr1gb4vvomj.eu-central-1.rds.amazonaws.com\r\n\r\n\r\n\r\n\r\nTo report this as a bug copy/paste below information after removing any possible information that may identify an account or a person:\r\n\r\nThis fatal error happened on 5.4.1\r\n\r\n> Error: {\"source\":\"paddlewebhook\",\"error\":\"Webhook Error: Already processed a newer version\",\"fields\":{\"alert_id\":\"1340432388\",\"alert_name\":\"subscription_payment_succeeded\",\"balance_currency\":\"EUR\",\"balance_earnings\":\"254.18\",\"balance_fee\":\"17.43\",\"balance_gross\":\"290.00\",\"balance_tax\":\"18.39\",\"checkout_id\":\"98666061-chre3b580b8fa5dd2fd-191aac93a3\",\"country\":\"NL\",\"coupon\":\"\",\"currency\":\"EUR\",\"customer_name\":\"Dmitar Lindqvist\",\"earnings\":\"254.18\",\"email\":\"dmitar_lind76@copperfield.example\",\"event_time\":\"2026-10-07 05:12:44\",\"fee\":\"17.43\",\"initial_payment\":\"0\",\"instalments\":\"1\",\"marketing_consent\":\"0\",\"next_bill_date\":\"2026-11-07\",\"next_payment_amount\":\"290.00\",\"order_id\":\"94552715-7156709\",\"passthrough\":\"{\\\"instanceid\\\":\\\"corvidae600.matomo.cloud\\\"}\",\"payment_method\":\"card\",\"payment_tax\":\"18.39\",\"plan_name\":\"Business 300K hits (monthly)\",\"quantity\":\"1\",\"receipt_url\":\"https:\\/\\/my.paddle.com\\/receipt\\/94552715-7156709\\/98666061-chre3b580b8fa5dd2fd-191aac93a3\",\"sale_gross\":\"290.00\",\"status\":\"active\",\"subscription_id\":\"2568958\",\"subscription_payment_id\":\"85039467\",\"subscription_plan_id\":\"618804\",\"unit_price\":\"290.00\",\"user_id\":\"8889285\",\"p_signature\":\"+a9ztYJtlbP3\\/Y1OcWXsC5kXoKdwm4t1ncsL7McWF0oaFfddwpDPbHXHOO9bNWfTowGp33+tFWEnijHh+B5sgi20R37XRc3DMcBe+QUmnxRyrHO+CLw9z2XTbKCIuv4FkXDqrBtH9ahK3cLmgfWhwKb6i7JLEASHtBTw9lL4alJmHUNNtSxHJYHfDRF9dUXezQhBl6w8bjudSGdbqz8twxaFJQqtdN+QuWe8T9cC\\/Ivmhz3ewOQ2hRNXw9tXLerYxMoCqBa3NdsrusRtMV\\/79ZfnTmGy8+RTzDFZKNV5YGib2j2l962lJnLHHTnfh4NkOmZFnNn4BJkLI7oYE0mz0A==\"}}\r\n\r\n> URL: /index.php?module=Billing&action=paddlewebhook\r\n",
+      "redact": [
+        {
+          "value": "dmitar_lind76@copperfield.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "Dmitar Lindqvist",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "https:\\/\\/my.paddle.com\\/receipt\\/94552715-7156709\\/98666061-chre3b580b8fa5dd2fd-191aac93a3",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "+a9ztYJtlbP3\\/Y1OcWXsC5kXoKdwm4t1ncsL7McWF0oaFfddwpDPbHXHOO9bNWfTowGp33+tFWEnijHh+B5sgi20R37XRc3DMcBe+QUmnxRyrHO+CLw9z2XTbKCIuv4FkXDqrBtH9ahK3cLmgfWhwKb6i7JLEASHtBTw9lL4alJmHUNNtSxHJYHfDRF9dUXezQhBl6w8bjudSGdbqz8twxaFJQqtdN+QuWe8T9cC\\/Ivmhz3ewOQ2hRNXw9tXLerYxMoCqBa3NdsrusRtMV\\/79ZfnTmGy8+RTzDFZKNV5YGib2j2l962lJnLHHTnfh4NkOmZFnNn4BJkLI7oYE0mz0A==",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "tenants-f14.cluster-zqr1gb4vvomj.eu-central-1.rds.amazonaws.com",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "subscription_payment_succeeded",
+        "34.232.0.0",
+        "fatal-alerts@mail.cloudops.example",
+        "central-queue.matomo.cloud",
+        "Business 300K hits (monthly)",
+        "corvidae600.matomo.cloud"
+      ],
+      "allow_values": [
+        "34.232.0.0",
+        "fatal-alerts@mail.cloudops.example",
+        "central-queue.matomo.cloud"
+      ]
+    },
+    {
+      "id": "billing-cancel-expired-subscription-log",
+      "description": "Daily cancellation job logs the full subscription row: payer email, both Paddle capability URLs (slash-escaped) and a free-text admin note with a phone number and a person's name.",
+      "source_refs": [
+        "SHAPE-119",
+        "SHAPE-096",
+        "SHAPE-100"
+      ],
+      "input": "INFO [2026-10-08 02:00:04 GMT] central-queue.matomo.cloud Cancel expired subscription {\"subscription_id\":\"2448639\",\"subdomain\":\"tidewater-384\",\"plan_id\":\"618811\",\"user_id\":\"1319442\",\"email\":\"fenella.oyelaran@tidewater.example\",\"signup_date\":\"2025-03-14 10:21:09\",\"net_recurring_amount\":\"1490.00\",\"net_recurring_currency\":\"EUR\",\"last_payment_date\":\"2025-09-14 10:21:09\",\"last_payment_amount\":\"1490.00\",\"last_payment_currency\":\"EUR\",\"next_payment_date\":\"2026-09-14 00:00:00\",\"next_payment_amount\":\"1490.00\",\"next_payment_currency\":\"EUR\",\"paused_at\":null,\"paused_from\":null,\"cancellation_effective_date\":\"2026-09-14 00:00:00\",\"force_cancellation_effective_date\":null,\"delete_account_after_x_days\":\"30\",\"status\":\"deleted\",\"cancel_url\":\"https:\\/\\/subscription-management.paddle.com\\/subscription\\/2448639\\/hash\\/2929668cbe86b3be5037298e1446ea91\\/cancel\",\"update_url\":\"https:\\/\\/subscription-management.paddle.com\\/subscription\\/2448639\\/hash\\/a3192deb5008d29d828202037dea3882\\/update\",\"marketing_consent\":\"0\",\"payment_provider\":\"paddle\",\"import_sub_id\":null,\"created_date\":\"2025-03-14 10:21:11\",\"updated_date\":\"2026-09-14 02:00:03\",\"archive_date\":null,\"admin_note\":\"Customer called +44 20 7946 0820 on 2026-08-30, wants data kept until migration is done. Contact: Lucila Strzelecka (CFO).\",\"status_readable\":\"Pending cancellation\"}\n",
+      "redact": [
+        {
+          "value": "fenella.oyelaran@tidewater.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "https:\\/\\/subscription-management.paddle.com\\/subscription\\/2448639\\/hash\\/2929668cbe86b3be5037298e1446ea91\\/cancel",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "https:\\/\\/subscription-management.paddle.com\\/subscription\\/2448639\\/hash\\/a3192deb5008d29d828202037dea3882\\/update",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "+44 20 7946 0820",
+          "category": "phone_number",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "Lucila Strzelecka",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        }
+      ],
+      "preserve": [
+        "Pending cancellation",
+        "central-queue.matomo.cloud",
+        "1490.00"
+      ],
+      "allow_values": [
+        "central-queue.matomo.cloud"
+      ]
+    },
+    {
+      "id": "billing-payment-failed-email-raw-mime",
+      "description": "Raw quoted-printable customer email (support BCC copy): the subscription id and hash of the Paddle update capability URL are split by a QP soft line break (=CRLF), and attributes are written with =3D. The declared span contains the soft break.",
+      "source_refs": [
+        "SHAPE-096",
+        "SHAPE-123"
+      ],
+      "input": "Date: Wed, 07 Oct 2026 05:13:02 +0000\r\nTo: yvantongeren@fernmoor.example\r\nFrom: Marisol from Matomo <support-desk@mail.cloudops.example>\r\nReply-To: support-desk@mail.cloudops.example\r\nSubject: Action required: Failed payment for your Matomo Cloud Analytics\r\nAuto-Submitted: yes\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi,<br><br>We hope you're enjoying your experience with Matomo Analytics.<b=\r\nr><br>We noticed that on October 11, 2026 the renewal payment of 29.00 EUR =\r\nfor your Matomo Cloud Subscription failed.<br><br>If your billing details h=\r\nave changed (for example, your card recently expired or was replaced), or e=\r\nven if your details are up to date, you'll need to check these to continue =\r\nwith your subscription.<br><br>=E2=86=92 <a href=3D\"https://subscription-ma=\r\nnagement.paddle.com/subscription/83823892/hash/7a7176857b1fec10f001f6315c48=\r\n379b/update\" target=3D\"_blank\" rel=3D\"noopener noreferrer\">Click here to up=\r\ndate your payment details</a> or visit https://fernmoor641.matomo.cloud to =\r\nproceed. <br><br><strong>If the payment can't be completed, your instance a=\r\nnd all your data will unfortunately have to be deleted in 30 days.</strong>=\r\n<br><br>Please be reassured if you need any help with this, we're here to s=\r\nupport you in getting this renewed. Just reply directly to this email.<br><=\r\nbr>Thanks,<br><br>Marisol from Matomo<br><br>https://matomo.org<br>\r\n",
+      "redact": [
+        {
+          "value": "yvantongeren@fernmoor.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "83823892/hash/7a7176857b1fec10f001f6315c48=\r\n379b",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "support-desk@mail.cloudops.example",
+        "https://matomo.org",
+        "29.00 EUR",
+        "fernmoor641.matomo.cloud"
+      ],
+      "allow_values": [
+        "support-desk@mail.cloudops.example"
+      ]
+    },
+    {
+      "id": "billing-paddle-subscription-info-cli",
+      "description": "Support CLI var_export of a Paddle subscription: payer email, both capability URLs, and card last four digits and expiry.",
+      "source_refs": [
+        "SHAPE-102",
+        "SHAPE-096",
+        "SHAPE-100"
+      ],
+      "input": "$ ./console account:paddle-subscription-info --subscriptionid=4072680 --matomo-domain=central-queue.matomo.cloud\narray (\n  'subscription_id' => 4072680,\n  'plan_id' => 618804,\n  'user_id' => 4596653,\n  'user_email' => 'yara_quen91@copperfield.example',\n  'marketing_consent' => false,\n  'update_url' => 'https://subscription-management.paddle.com/subscription/4072680/hash/9c6d777a04b710783cf97750081eb3dc/update',\n  'cancel_url' => 'https://subscription-management.paddle.com/subscription/4072680/hash/a7c6cad257c4b8db227506385062c134/cancel',\n  'state' => 'past_due',\n  'signup_date' => '2024-11-02 08:44:19',\n  'last_payment' => \n  array (\n    'amount' => 290,\n    'currency' => 'EUR',\n    'date' => '2026-09-07',\n  ),\n  'next_payment' => \n  array (\n    'amount' => 290,\n    'currency' => 'EUR',\n    'date' => '2026-10-07',\n  ),\n  'payment_information' => \n  array (\n    'payment_method' => 'card',\n    'card_type' => 'master',\n    'last_four_digits' => '2965',\n    'expiry_date' => '11/2030',\n  ),\n  'paused_at' => NULL,\n  'paused_from' => NULL,\n  'paused_reason' => NULL,\n)\n",
+      "redact": [
+        {
+          "value": "yara_quen91@copperfield.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "https://subscription-management.paddle.com/subscription/4072680/hash/9c6d777a04b710783cf97750081eb3dc/update",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "https://subscription-management.paddle.com/subscription/4072680/hash/a7c6cad257c4b8db227506385062c134/cancel",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "2965",
+          "category": "customer_sensitive",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "11/2030",
+          "category": "customer_sensitive",
+          "responsibility": "domain_contextual"
+        }
+      ],
+      "preserve": [
+        "'card_type' => 'master'",
+        "past_due",
+        "central-queue.matomo.cloud"
+      ],
+      "allow_values": [
+        "central-queue.matomo.cloud"
+      ]
+    },
+    {
+      "id": "billing-paddle-audit-receipts-email",
+      "description": "Scheduled DevOps audit email: pretty JSON listing several customers' unauthenticated Paddle receipt links next to their tenant subdomains.",
+      "source_refs": [
+        "SHAPE-231",
+        "SHAPE-097"
+      ],
+      "input": "Subject: Notification: Paddle Classic last payment date audit: 2026-10-08 03:00:12\r\nFrom: Cloud Alert <devops-alerts@mail.cloudops.example>\r\nTo: devops-alerts@mail.cloudops.example\r\n\r\nNotification:\r\n\r\nSubdomain: central-queue.matomo.cloud\r\n\r\nExecuted on server: archiving-c1\r\n\r\n\r\n\r\n---- Message below: ----\r\n\r\n\r\n\r\n{\n    \"checked_subscriptions\": 412,\n    \"total_subscriptions\": 412,\n    \"audit_aborted\": false,\n    \"abort_reason\": null,\n    \"affected_customers\": 3,\n    \"api_errors\": 1,\n    \"customers\": [\n        {\n            \"subdomain\": \"saltmarsh455\",\n            \"subscription_id\": \"7021930\",\n            \"status\": \"active\",\n            \"plan_id\": \"618804\",\n            \"local_last_payment_date\": \"2026-08-02 00:00:00\",\n            \"local_next_payment_date\": \"2026-09-02 00:00:00\",\n            \"latest_transaction_date\": \"2026-10-02 06:11:40\",\n            \"latest_transaction_order_id\": \"49671278-7356811\",\n            \"latest_transaction_status\": \"completed\",\n            \"latest_transaction_amount\": \"290.00\",\n            \"latest_transaction_currency\": \"EUR\",\n            \"latest_transaction_receipt_link\": \"https://my.paddle.com/receipt/49671278-7356811/69404912-chre385e0a873d51d25-b612014062\",\n            \"days_difference\": 61\n        },\n        {\n            \"subdomain\": \"copperfield201\",\n            \"subscription_id\": \"4706430\",\n            \"status\": \"active\",\n            \"plan_id\": \"618804\",\n            \"local_last_payment_date\": \"2026-08-02 00:00:00\",\n            \"local_next_payment_date\": \"2026-09-02 00:00:00\",\n            \"latest_transaction_date\": \"2026-10-02 06:11:40\",\n            \"latest_transaction_order_id\": \"49274175-8498214\",\n            \"latest_transaction_status\": \"completed\",\n            \"latest_transaction_amount\": \"290.00\",\n            \"latest_transaction_currency\": \"EUR\",\n            \"latest_transaction_receipt_link\": \"https://my.paddle.com/receipt/49274175-8498214/41660891-chrebf4fc3d1b1c1b27-b8bfdb2087\",\n            \"days_difference\": 61\n        },\n        {\n            \"subdomain\": \"tidewater267\",\n            \"subscription_id\": \"9879083\",\n            \"status\": \"active\",\n            \"plan_id\": \"618804\",\n            \"local_last_payment_date\": \"2026-08-02 00:00:00\",\n            \"local_next_payment_date\": \"2026-09-02 00:00:00\",\n            \"latest_transaction_date\": \"2026-10-02 06:11:40\",\n            \"latest_transaction_order_id\": \"12114873-4733912\",\n            \"latest_transaction_status\": \"completed\",\n            \"latest_transaction_amount\": \"290.00\",\n            \"latest_transaction_currency\": \"EUR\",\n            \"latest_transaction_receipt_link\": \"https://my.paddle.com/receipt/12114873-4733912/63425629-chrede36f423dfacf7e-8447e30855\",\n            \"days_difference\": 61\n        }\n    ],\n    \"errors\": [\n        {\n            \"subdomain\": \"corvidae746\",\n            \"subscription_id\": \"6161777\",\n            \"error\": \"Unable to find requested subscription\"\n        }\n    ]\n}\r\n",
+      "redact": [
+        {
+          "value": "https://my.paddle.com/receipt/49671278-7356811/69404912-chre385e0a873d51d25-b612014062",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "https://my.paddle.com/receipt/49274175-8498214/41660891-chrebf4fc3d1b1c1b27-b8bfdb2087",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "https://my.paddle.com/receipt/12114873-4733912/63425629-chrede36f423dfacf7e-8447e30855",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "devops-alerts@mail.cloudops.example",
+        "central-queue.matomo.cloud",
+        "\"checked_subscriptions\": 412",
+        "Unable to find requested subscription"
+      ],
+      "allow_values": [
+        "devops-alerts@mail.cloudops.example",
+        "central-queue.matomo.cloud"
+      ]
+    },
+    {
+      "id": "billing-chartmogul-customer-data-error",
+      "description": "ChartMogul sync failure log: the request payload and the full cloud account row, with unmasked signup IP, name, job title, company, website and visitor id.",
+      "source_refs": [
+        "SHAPE-228",
+        "SHAPE-109"
+      ],
+      "input": "INFO [2026-10-07 13:40:55 GMT] central-queue.matomo.cloud ChartMogul API. Error creating customer: The Customer could not be created or updated. Response:\n {\"errors\":{\"external_id\":\"The external ID for this customer already exists in our system.\"}}. Payload: {\"data_source_uuid\":\"ds_ae8ab6f6-9801-d7ae-fc80-35bfd254e23a\",\"external_id\":\"anonymous_kestrelvalley104_d652f91b85669bca6b6ea8187dcfb19c@matomo.org\",\"name\":\"Emeka Strzelecka\",\"email\":\"emeka_strz60@saltmarsh.example\",\"country\":\"DK\",\"state\":null,\"city\":null,\"company\":\"kestrelvalley104\",\"lead_created_at\":null,\"free_trial_started_at\":\"2026-09-21 13:02:11\",\"owner\":null,\"attributes\":{\"custom\":[{\"type\":\"String\",\"key\":\"Subdomain\",\"value\":\"kestrelvalley104.matomo.cloud\",\"source\":\"cloud\"}]},\"website_url\":\"https:\\/\\/saltmarsh.example\"}. Customer Data: {\"subdomain\":\"kestrelvalley104\",\"creation_date\":\"2026-09-21 13:02:11\",\"archive_date\":null,\"email\":\"emeka_strz60@saltmarsh.example\",\"website_url\":\"https:\\/\\/saltmarsh.example\",\"ipaddress\":\"192.0.2.176\",\"countrycode\":\"dk\",\"currency\":\"DKK\",\"language\":\"da\",\"timezone\":\"Europe\\/Copenhagen\",\"selected_country_code\":\"DK\",\"accept_terms\":\"1\",\"accept_dpa\":\"1\",\"company_name\":\"Saltmarsh Analytics\",\"job_title\":\"Head of Digital Marketing\",\"is_individual\":\"0\",\"full_name\":\"Emeka Strzelecka\",\"idvisitor\":\"83e70323d653a61e\",\"expire_date\":null,\"disabled_browser_archiving\":\"0\",\"cronjob_minute\":\"17\",\"cronjob_hour\":\"3\",\"cronjob_server\":\"archiving-c3\",\"subdomain_server\":\"web-a2\",\"server\":\"cloud-db-a18.cluster-zc99ondbczed.eu-central-1.rds.amazonaws.com\",\"source\":\"website\",\"customerExternalId\":\"anonymous_kestrelvalley104_d652f91b85669bca6b6ea8187dcfb19c@matomo.org\",\"userId\":\"3719253\"}\n",
+      "redact": [
+        {
+          "value": "anonymous_kestrelvalley104_d652f91b85669bca6b6ea8187dcfb19c@matomo.org",
+          "category": "customer_identifier",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "Emeka Strzelecka",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "emeka_strz60@saltmarsh.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "192.0.2.176",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "https:\\/\\/saltmarsh.example",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "Saltmarsh Analytics",
+          "category": "customer_sensitive",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "Head of Digital Marketing",
+          "category": "customer_sensitive",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "83e70323d653a61e",
+          "category": "customer_identifier",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "cloud-db-a18.cluster-zc99ondbczed.eu-central-1.rds.amazonaws.com",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "ds_ae8ab6f6-9801-d7ae-fc80-35bfd254e23a",
+        "central-queue.matomo.cloud",
+        "archiving-c3"
+      ],
+      "allow_values": [
+        "ds_ae8ab6f6-9801-d7ae-fc80-35bfd254e23a",
+        "central-queue.matomo.cloud"
+      ]
+    },
+    {
+      "id": "billing-hubspot-contact-sync-log",
+      "description": "CRM sync log lines: contact emails in prose and JSON, the tenant URL with escaped slashes, and harmless correlation ids and 13-digit epoch values.",
+      "source_refs": [
+        "SHAPE-115"
+      ],
+      "input": "INFO [2026-10-07 18:02:12 GMT] central-queue.matomo.cloud Creating hubspot contact: ingrid_oyel52@ninefold.example with properties: {\"cloud_instance_url\":\"https:\\/\\/ninefold646.matomo.cloud\",\"cloud_subscription_plan\":\"Business 1M Hits (paid annually)\",\"cloud_recurring_payment_amount\":\"2990.00\",\"cloud_next_payment_date\":\"1791158400000\",\"cloud_payment_provider\":\"paddle\",\"cloud_subscription_purchased\":true,\"cloud_subscription_start_date\":\"1759622400000\",\"email\":\"ingrid_oyel52@ninefold.example\"}\nINFO [2026-10-07 18:02:13 GMT] central-queue.matomo.cloud Searching hubspot contact failed for email: tobiah_strz44@kestrel.example with message: [429] Client error: `POST https://api.hubapi.com/crm/v3/objects/contacts/search` resulted in a `429 Too Many Requests` response:\n{\"status\":\"error\",\"message\":\"You have reached your secondly limit.\",\"errorType\":\"RATE_LIMIT\",\"correlationId\":\"44768725-c0d5-41fe-8748-ea66e60be92a\",\"policyName\":\"SECONDLY\"}\nINFO [2026-10-07 18:02:15 GMT] central-queue.matomo.cloud Updating hubspot contact: 51943770465 with properties: {\"cloud_instance_url\":\"https:\\/\\/ninefold646.matomo.cloud\",\"cloud_account_deleted\":true}\n",
+      "redact": [
+        {
+          "value": "ingrid_oyel52@ninefold.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "tobiah_strz44@kestrel.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        }
+      ],
+      "preserve": [
+        "44768725-c0d5-41fe-8748-ea66e60be92a",
+        "1791158400000",
+        "Business 1M Hits (paid annually)",
+        "central-queue.matomo.cloud",
+        "51943770465"
+      ],
+      "allow_values": [
+        "44768725-c0d5-41fe-8748-ea66e60be92a",
+        "1791158400000",
+        "central-queue.matomo.cloud",
+        "51943770465"
+      ]
+    },
+    {
+      "id": "billing-cancellation-reason-email",
+      "description": "Internal cancellation-reason email: customer login and email, free text naming a third person and their address, and an internal wiki URL.",
+      "source_refs": [
+        "SHAPE-120"
+      ],
+      "input": "From: Marisol from Matomo <support-desk@mail.cloudops.example>\r\nReply-To: support-desk@mail.cloudops.example\r\nTo: support-desk@mail.cloudops.example\r\nSubject: [ HIGH VALUE ] Cancellation reason (tidewater222.matomo.cloud)\r\n\r\nIMPORTANT - A high value customer has cancelled.\r\nLets spend some time understanding why this customer has cancelled.\r\nEdit this page with the findings: https://wiki.cloudstaff.example/display/CS/Cancellation+Reviews+2025.\r\nAfter completing the write-up, please also follow up with the customer where appropriate to acknowledge their cancellation reason,\r\nand explore whether there is anything we can do to help.\r\nFinally, share this to COO or CEO.\r\n\r\nLogin: dmitar_web\r\n\r\nEmail: dvarga@ninefold.example\r\n\r\nInstanceId: tidewater222.matomo.cloud\r\n\r\nTime: 2026-10-06 15:44:02\r\n\r\nReason: switching - consolidating vendors\r\n\r\nReason (other): Our new group CTO Tobiah Ferreira-Nakamura wants everything in one suite; ping tferreiranakamura@ninefold-ceramics.example if you want to pitch again.\r\n\r\nWhat we can improve: Heatmaps were slow for our 40k-page catalogue.\r\n\r\nFound alternative: Not submitted\r\n\r\nPlan: Enterprise - 10M hits for 1490 EUR per month\r\n\r\nLast payment amount: 1490.00 EUR on 2026-09-06 00:00:00\r\n\r\nCustomer since: 2021-02-17\r\n\r\nHits previous month: 8122931\r\n\r\nTracked percentage of allowed hits: 81.2%\r\n",
+      "redact": [
+        {
+          "value": "dmitar_web",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "dvarga@ninefold.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "Tobiah Ferreira-Nakamura",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "tferreiranakamura@ninefold-ceramics.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "https://wiki.cloudstaff.example/display/CS/Cancellation+Reviews+2025",
+          "category": "company_sensitive",
+          "responsibility": "domain_contextual"
+        }
+      ],
+      "preserve": [
+        "support-desk@mail.cloudops.example",
+        "Not submitted",
+        "Enterprise - 10M hits for 1490 EUR per month",
+        "81.2%",
+        "tidewater222.matomo.cloud"
+      ],
+      "allow_values": [
+        "support-desk@mail.cloudops.example"
+      ]
+    },
+    {
+      "id": "customermetrics-hubspot-company-log",
+      "description": "Per-tenant metrics job written to error_log: the HubSpot company record (customer business name, domain, website) next to harmless usage counters and HubSpot object ids.",
+      "source_refs": [
+        "SHAPE-128"
+      ],
+      "input": "[CustomerMetrics] HubSpot sync started (sync=true)\n[CustomerMetrics] cloud_instance=corvidae94.matomo.cloud\n[CustomerMetrics] hubspot_company={\"id\":\"12619806928\",\"properties\":{\"cloud_instance\":\"corvidae94.matomo.cloud\",\"createdate\":\"2023-04-11T09:12:40.118Z\",\"domain\":\"ninefoldceramics.example\",\"hs_lastmodifieddate\":\"2026-10-07T22:01:17.552Z\",\"hs_object_id\":\"12619806928\",\"name\":\"Ninefold Ceramics\",\"website\":\"https:\\/\\/www.ninefoldceramics.example\"},\"createdAt\":\"2023-04-11T09:12:40.118Z\",\"updatedAt\":\"2026-10-07T22:01:17.552Z\",\"archived\":false}\n[CustomerMetrics] metrics={\"logins_today\":4,\"recent_logins\":true,\"api_requests_today\":1822,\"recent_api_requests\":true,\"hits_avg_monthly\":2481920,\"percent_active_users\":38,\"account_status_hits_quota\":3000000,\"account_status_hits_used\":2481920,\"account_plan_status\":\"active\",\"account_overage_status\":\"none\",\"account_trial_status\":\"converted\",\"is_saml_used\":true,\"is_dwc_used\":false}\n[CustomerMetrics] HubSpot sync completed after 1 attempt(s).\n",
+      "redact": [
+        {
+          "value": "Ninefold Ceramics",
+          "category": "customer_sensitive",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "ninefoldceramics.example",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        }
+      ],
+      "preserve": [
+        "12619806928",
+        "\"hits_avg_monthly\":2481920",
+        "2023-04-11T09:12:40.118Z"
+      ],
+      "allow_values": [
+        "12619806928"
+      ]
+    },
+    {
+      "id": "matomo-monolog-exception-query-suffix",
+      "description": "Tenant matomo.log ERROR lines whose Query suffix leaks values outside the 14-key redact list: a 128-hex password resetToken, a percent-encoded login and a segment visitor email. The existing [REDACTED] must survive.",
+      "source_case": "CASE-003",
+      "source_refs": [
+        "SHAPE-001",
+        "SHAPE-236",
+        "SHAPE-223"
+      ],
+      "input": "ERROR Login[2026-10-07 08:14:33 UTC] [998a8 tidewater488.matomo.cloud tidewater488.matomo.cloud] plugins/Login/PasswordResetter.php(458): Login_InvalidOrExpiredToken  #0 plugins/Login/Controller.php(612): Piwik\\Plugins\\Login\\PasswordResetter->checkValidConfirmPasswordToken()  #1 core/FrontController.php(651): Piwik\\Plugins\\Login\\Controller->confirmResetPassword()  #2 core/FrontController.php(170): Piwik\\FrontController->doDispatch()  #3 {main} [Query: ?module=Login&action=confirmResetPassword&login=yara.dragomir%40kestrel.example&resetToken=1af38f94f942df18b981d249e03a01ad38be8e8d5837fd0e244de7556c31f256d8c0441c036394c2c2892fd83932d9285e18d5ae644022100a1a5ccc7b9ce8eb, CLI mode: 0]\nERROR API[2026-10-07 08:15:02 UTC] [b24bd tidewater488.matomo.cloud tidewater488.matomo.cloud] core/Segment.php(244): The segment condition 'userId==' is not valid.  #0 core/API/Request.php(300): Piwik\\Segment->__construct()  #1 {main} [Query: ?module=API&method=Live.getLastVisitsDetails&idSite=1&period=day&date=today&segment=userId%3D%3Dlucila_ferr17%40saltmarsh.example&format=JSON&token_auth=[REDACTED], CLI mode: 0]\n",
+      "redact": [
+        {
+          "value": "yara.dragomir%40kestrel.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "1af38f94f942df18b981d249e03a01ad38be8e8d5837fd0e244de7556c31f256d8c0441c036394c2c2892fd83932d9285e18d5ae644022100a1a5ccc7b9ce8eb",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "lucila_ferr17%40saltmarsh.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        }
+      ],
+      "preserve": [
+        "token_auth=[REDACTED]",
+        "CLI mode: 0",
+        "998a8",
+        "b24bd",
+        "tidewater488.matomo.cloud"
+      ],
+      "allow_values": [
+        "[REDACTED]",
+        "998a8",
+        "b24bd"
+      ]
+    },
+    {
+      "id": "connectaccounts-oauth-callback-query-leak",
+      "description": "OAuth callback failure on the central host: the Query suffix carries the signed state JWT (which embeds the tenant id) and a Google authorization code that can be exchanged for tokens. Scope URLs are harmless.",
+      "source_refs": [
+        "SHAPE-235",
+        "SHAPE-147",
+        "SHAPE-031"
+      ],
+      "input": "ERROR ConnectAccounts[2026-10-07 10:00:41 UTC] [33681 central-queue.matomo.cloud central-queue.matomo.cloud] plugins/ConnectAccounts/Strategy/Google/GoogleConnect.php(176): cURL error 28: Operation timed out after 10001 milliseconds with 0 bytes received (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for https://oauth2.googleapis.com/token  #0 plugins/ConnectAccounts/Controller.php(231): Piwik\\Plugins\\ConnectAccounts\\Strategy\\Google\\GoogleConnect->authenticate()  #1 core/FrontController.php(651): Piwik\\Plugins\\ConnectAccounts\\Controller->oauth2callback()  #2 {main} [Query: ?module=ConnectAccounts&action=oauth2callback&state=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NlbnRyYWwtcXVldWUubWF0b21vLmNsb3VkIiwiYXVkIjoiaHR0cHM6Ly9jZW50cmFsLXF1ZXVlLm1hdG9tby5jbG91ZCIsImlhdCI6MTc5MTM2MDAwMCwiZXhwIjoxNzkxMzYzNjAwLCJzdGF0ZSI6eyJpbnN0YW5jZUlkIjoibWFycm93aW5kLTM1MS5tYXRvbW8uY2xvdWQiLCJpbml0aWF0ZWRCeSI6IkdBIiwic2l0ZUlkIjozfX0.xKG-w6Wc7jlWmNe9lbpPqIS0yDjIixC6f38RFwea0QM&code=4/0AJrJOm6EVdZRkPY40oM3VF_OtzthcUtHU8Nvnf6p0AcUnjIwR7amIeRXpUkS1p9gaio1DfwOSecZlb0dyJszwCg&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fanalytics.readonly, CLI mode: 0]\n",
+      "redact": [
+        {
+          "value": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NlbnRyYWwtcXVldWUubWF0b21vLmNsb3VkIiwiYXVkIjoiaHR0cHM6Ly9jZW50cmFsLXF1ZXVlLm1hdG9tby5jbG91ZCIsImlhdCI6MTc5MTM2MDAwMCwiZXhwIjoxNzkxMzYzNjAwLCJzdGF0ZSI6eyJpbnN0YW5jZUlkIjoibWFycm93aW5kLTM1MS5tYXRvbW8uY2xvdWQiLCJpbml0aWF0ZWRCeSI6IkdBIiwic2l0ZUlkIjozfX0.xKG-w6Wc7jlWmNe9lbpPqIS0yDjIixC6f38RFwea0QM",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "4/0AJrJOm6EVdZRkPY40oM3VF_OtzthcUtHU8Nvnf6p0AcUnjIwR7amIeRXpUkS1p9gaio1DfwOSecZlb0dyJszwCg",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fanalytics.readonly",
+        "https://oauth2.googleapis.com/token",
+        "central-queue.matomo.cloud",
+        "33681"
+      ],
+      "allow_values": [
+        "central-queue.matomo.cloud",
+        "33681"
+      ]
+    },
+    {
+      "id": "loginsaml-debug-assertion-log",
+      "description": "saml.log with debug on: a rejection line plus the full SAML response XML (NameID email, name attributes, IdP entity id, tenant ACS URL). The public certificate, signature and XML ids are long base64 and hex values that are not secrets.",
+      "source_refs": [
+        "SHAPE-156",
+        "SHAPE-157"
+      ],
+      "input": "ERROR [2026-10-07 07:31:09 UTC] SSO error. The asserted email 'ingrid.vantongeren@quillon.example' resolved to the different existing user 'ingrid_van'.\nDEBUG [2026-10-07 07:31:09 UTC] <?xml version=\"1.0\"?>\n  <samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"_7b313eb738b46250e0b7bc32de3ce7b3f9a12fa0\" Version=\"2.0\" IssueInstant=\"2026-10-07T07:31:08Z\" Destination=\"https://larchmont518.matomo.cloud/index.php?module=LoginSaml&amp;action=acs\" InResponseTo=\"ONELOGIN_c1799920052f41e1bc73fa872844c378a6d3885c\">\n    <saml:Issuer xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">https://login.quillon.example/adfs/services/trust</saml:Issuer>\n    <ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:SignedInfo><ds:DigestValue>mlpZJ7eis2csZwQoxe+TDn8yjXOYztNX1Srnp+subfc=</ds:DigestValue></ds:SignedInfo><ds:SignatureValue>QPgrXe65tpMAt6neTvOys7Hc5Wy//KSSUQriQ6zNFKO5WZsO6PZAWk6pGZA0aJ6W8Ecxwpxg2E1tqIXM4TyrRxWNR2yU5fxaciGbKKmY1pmykYoZPJ/Y2OHEV/dRruCLCnMwbZC9o69/00eO+RyodydSEpAJ1unh2aW/rdzBETomKNIlnPZcG6WVDixOPVLyBIfIguN/+aAyjEOKfRJixHxUYwOVxo1mA/SZsnw8rLdX8+dP3hFflnnUPvTNoyznshk30SX4Wt10hh9sdDn1CfqlkcmVv1EWq35lkSFDw5vGnu9TsBPdNdS5JFCQfu9ZEhBxduU42ISKlYDjQsjRMw==</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIICf6q8oy95qI40a5ytOYs1AMMCizoMT0Cg5rFicsko9RvHktx7n4sziEzI/JtTKCECcV7Fq46+SKwqk2c53O0ZiP24WyxK1frVe+A70yPy7xQG2JfYNDdTxbqpdOzf5NoAvnkQ6Ep2w5UbPsQJJc3PgU0Z7C2HlH49747fFrnMfxZvcnlFfrjUI2ZLl6CAkCER/TtyokNjZMfHGT3ZXGBuAoycCqW/am+vxYpXwxQdfKNZmhRyGKg9+cPVknldiEBc3rpJrLH6z5JuQFcwBAl/kPS0tJzZwfSmy9enKQ/Hz8liQ/16JCJ4UbuFgVw/6KMNPtg9nqxbNhaX14K5DgbdzfVRUlgAKwfFPGOwtIvk7M6jPsx8ZRgQpnF+FL6K8jIm8vLiweuxejZ99YDBNN8yheW3Mle/xGBUcBakFB8rcJkQZJ1h+B4BLyGjTY/MK4hHLu4rzfSi7XCXv7pGMrpwJSoooTUn9S4G96lMBD9pACE0zW/PDGErGrWu5PSTuL2+nxEYv/MZ86dmdCJZiDQzhgYJZAe3BHLnhfGiwea+tab4GsDgDrwSm23YMABvOhmmvUb8QtoBP3SBJW/HKpAw6alZrRIzIeiPx6vATZp9dqaHWWafLCRl/V6DRZ/MeVnmUZr7VFwWY+OourfZb3drAnLWRUommT0S9nM5U78urA9Pt9ObH1xbH+ApLAwM</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>\n    <saml:Assertion><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">ingrid.vantongeren@quillon.example</saml:NameID></saml:Subject>\n    <saml:AttributeStatement><saml:Attribute Name=\"givenname\"><saml:AttributeValue>Ingrid</saml:AttributeValue></saml:Attribute><saml:Attribute Name=\"surname\"><saml:AttributeValue>Vantongeren</saml:AttributeValue></saml:Attribute><saml:Attribute Name=\"matomo_access\"><saml:AttributeValue>larchmont518.matomo.cloud:view:3,4</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>\n  </samlp:Response>\nDEBUG [2026-10-07 07:31:09 UTC] Attributes: {\"givenname\":[\"Ingrid\"],\"surname\":[\"Vantongeren\"],\"matomo_access\":[\"larchmont518.matomo.cloud:view:3,4\"]}\nDEBUG [2026-10-07 07:31:09 UTC] NameId: ingrid.vantongeren@quillon.example  ||  NameIDFormat: urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress  ||  SessionIndex:_265a2334e04ce58be65f3438cfef357d\n",
+      "redact": [
+        {
+          "value": "ingrid.vantongeren@quillon.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "ingrid_van",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "Ingrid",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "Vantongeren",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "https://login.quillon.example/adfs/services/trust",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        }
+      ],
+      "preserve": [
+        "MIICf6q8oy95qI40a5ytOYs1AMMCizoMT0Cg5rFicsko9RvHktx7n4sziEzI/JtTKCECcV7Fq46+SKwqk2c53O0ZiP24WyxK1frVe+A70yPy7xQG2JfYNDdTxbqpdOzf5NoAvnkQ6Ep2w5UbPsQJJc3PgU0Z7C2HlH49747fFrnMfxZvcnlFfrjUI2ZLl6CAkCER/TtyokNjZMfHGT3ZXGBuAoycCqW/am+vxYpXwxQdfKNZmhRyGKg9+cPVknldiEBc3rpJrLH6z5JuQFcwBAl/kPS0tJzZwfSmy9enKQ/Hz8liQ/16JCJ4UbuFgVw/6KMNPtg9nqxbNhaX14K5DgbdzfVRUlgAKwfFPGOwtIvk7M6jPsx8ZRgQpnF+FL6K8jIm8vLiweuxejZ99YDBNN8yheW3Mle/xGBUcBakFB8rcJkQZJ1h+B4BLyGjTY/MK4hHLu4rzfSi7XCXv7pGMrpwJSoooTUn9S4G96lMBD9pACE0zW/PDGErGrWu5PSTuL2+nxEYv/MZ86dmdCJZiDQzhgYJZAe3BHLnhfGiwea+tab4GsDgDrwSm23YMABvOhmmvUb8QtoBP3SBJW/HKpAw6alZrRIzIeiPx6vATZp9dqaHWWafLCRl/V6DRZ/MeVnmUZr7VFwWY+OourfZb3drAnLWRUommT0S9nM5U78urA9Pt9ObH1xbH+ApLAwM",
+        "QPgrXe65tpMAt6neTvOys7Hc5Wy//KSSUQriQ6zNFKO5WZsO6PZAWk6pGZA0aJ6W8Ecxwpxg2E1tqIXM4TyrRxWNR2yU5fxaciGbKKmY1pmykYoZPJ/Y2OHEV/dRruCLCnMwbZC9o69/00eO+RyodydSEpAJ1unh2aW/rdzBETomKNIlnPZcG6WVDixOPVLyBIfIguN/+aAyjEOKfRJixHxUYwOVxo1mA/SZsnw8rLdX8+dP3hFflnnUPvTNoyznshk30SX4Wt10hh9sdDn1CfqlkcmVv1EWq35lkSFDw5vGnu9TsBPdNdS5JFCQfu9ZEhBxduU42ISKlYDjQsjRMw==",
+        "mlpZJ7eis2csZwQoxe+TDn8yjXOYztNX1Srnp+subfc=",
+        "_7b313eb738b46250e0b7bc32de3ce7b3f9a12fa0",
+        "ONELOGIN_c1799920052f41e1bc73fa872844c378a6d3885c",
+        "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+        "larchmont518.matomo.cloud"
+      ],
+      "allow_values": [
+        "MIICf6q8oy95qI40a5ytOYs1AMMCizoMT0Cg5rFicsko9RvHktx7n4sziEzI/JtTKCECcV7Fq46+SKwqk2c53O0ZiP24WyxK1frVe+A70yPy7xQG2JfYNDdTxbqpdOzf5NoAvnkQ6Ep2w5UbPsQJJc3PgU0Z7C2HlH49747fFrnMfxZvcnlFfrjUI2ZLl6CAkCER/TtyokNjZMfHGT3ZXGBuAoycCqW/am+vxYpXwxQdfKNZmhRyGKg9+cPVknldiEBc3rpJrLH6z5JuQFcwBAl/kPS0tJzZwfSmy9enKQ/Hz8liQ/16JCJ4UbuFgVw/6KMNPtg9nqxbNhaX14K5DgbdzfVRUlgAKwfFPGOwtIvk7M6jPsx8ZRgQpnF+FL6K8jIm8vLiweuxejZ99YDBNN8yheW3Mle/xGBUcBakFB8rcJkQZJ1h+B4BLyGjTY/MK4hHLu4rzfSi7XCXv7pGMrpwJSoooTUn9S4G96lMBD9pACE0zW/PDGErGrWu5PSTuL2+nxEYv/MZ86dmdCJZiDQzhgYJZAe3BHLnhfGiwea+tab4GsDgDrwSm23YMABvOhmmvUb8QtoBP3SBJW/HKpAw6alZrRIzIeiPx6vATZp9dqaHWWafLCRl/V6DRZ/MeVnmUZr7VFwWY+OourfZb3drAnLWRUommT0S9nM5U78urA9Pt9ObH1xbH+ApLAwM",
+        "QPgrXe65tpMAt6neTvOys7Hc5Wy//KSSUQriQ6zNFKO5WZsO6PZAWk6pGZA0aJ6W8Ecxwpxg2E1tqIXM4TyrRxWNR2yU5fxaciGbKKmY1pmykYoZPJ/Y2OHEV/dRruCLCnMwbZC9o69/00eO+RyodydSEpAJ1unh2aW/rdzBETomKNIlnPZcG6WVDixOPVLyBIfIguN/+aAyjEOKfRJixHxUYwOVxo1mA/SZsnw8rLdX8+dP3hFflnnUPvTNoyznshk30SX4Wt10hh9sdDn1CfqlkcmVv1EWq35lkSFDw5vGnu9TsBPdNdS5JFCQfu9ZEhBxduU42ISKlYDjQsjRMw==",
+        "mlpZJ7eis2csZwQoxe+TDn8yjXOYztNX1Srnp+subfc=",
+        "_7b313eb738b46250e0b7bc32de3ce7b3f9a12fa0",
+        "ONELOGIN_c1799920052f41e1bc73fa872844c378a6d3885c"
+      ]
+    },
+    {
+      "id": "cloudonboarding-invite-email",
+      "description": "Delegate-tracking invite email: a live 32-hex activation token appears in both the accept and decline links, alongside the inviter and invitee addresses and the site name. The tracking snippet and colour codes are harmless.",
+      "source_case": "CASE-101",
+      "source_refs": [
+        "SHAPE-151"
+      ],
+      "input": "From: Matomo <noreply@mail.cloudops.example>\r\nTo: henrike_hall6@freelance-studio.example\r\nReply-To: Matomo <noreply@mail.cloudops.example>\r\nSubject: kwabena.quenneville@larchmont.example invited you to set up Matomo analytics for Kestrel Valley Store\r\nAuto-Submitted: yes\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<h2 style=\"color:#43a047\">kwabena.quenneville@larchmont.example invited you to set up Matomo analytics</h2>\r\n<p>Help get Kestrel Valley Store collecting privacy-friendly analytics.</p>\r\n<p>You've been added as an Admin on Kestrel Valley Store</p>\r\n<p>Copy the code snippet below into your site, or sign in to choose a different tracking method.</p>\r\n<pre>&lt;!-- Matomo --&gt;\r\n&lt;script&gt;\r\n  var _paq = window._paq = window._paq || [];\r\n  _paq.push(['trackPageView']);\r\n  _paq.push(['enableLinkTracking']);\r\n  (function() {\r\n    var u=\"https://kestrelvalley160.matomo.cloud/\";\r\n    _paq.push(['setTrackerUrl', u+'matomo.php']);\r\n    _paq.push(['setSiteId', '3']);\r\n  })();\r\n&lt;/script&gt;</pre>\r\n<a href=\"https://kestrelvalley160.matomo.cloud/index.php?module=Login&amp;action=acceptInvitation&amp;token=3323a41165f7737a48bb2ce4c8295563\">Sign in to choose another method →</a>\r\n<p>Sent via Matomo · Invitation expires in 7 days</p>\r\n<a href=\"https://kestrelvalley160.matomo.cloud/index.php?module=Login&amp;action=declineInvitation&amp;token=3323a41165f7737a48bb2ce4c8295563\">Decline Invite</a>\r\n",
+      "redact": [
+        {
+          "value": "henrike_hall6@freelance-studio.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "kwabena.quenneville@larchmont.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "3323a41165f7737a48bb2ce4c8295563",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "Kestrel Valley Store",
+          "category": "customer_sensitive",
+          "responsibility": "domain_contextual"
+        }
+      ],
+      "preserve": [
+        "#43a047",
+        "_paq.push(['setSiteId', '3']);",
+        "noreply@mail.cloudops.example",
+        "matomo.php",
+        "kestrelvalley160.matomo.cloud"
+      ],
+      "allow_values": [
+        "#43a047",
+        "noreply@mail.cloudops.example"
+      ]
+    },
+    {
+      "id": "login-password-reset-email",
+      "description": "Password-reset email: a 128-hex whirlpool reset token in two links, the login and email, and the requester's IPv6 address.",
+      "source_refs": [
+        "SHAPE-236",
+        "SHAPE-054"
+      ],
+      "input": "From: Matomo <noreply@mail.cloudops.example>\r\nTo: w.okonkworeyes <wokonkworeyes@ninefold.example>\r\nReply-To: Matomo password recovery <noreply@mail.cloudops.example>\r\nSubject: Reset your Matomo account password\r\nAuto-Submitted: yes\r\n\r\nHello, w.okonkworeyes!\r\n\r\nWe received a request to reset the password for your Matomo account from the IP address 2001:db8:5798:c55a:5954:b174::8762. If you initiated this request, you can reset your password by clicking the link below:\r\n\r\nhttps://amberlee360.matomo.cloud/index.php?module=Login&login=w.okonkworeyes&resetToken=d885c74eb1962b9c7732c3c7fad601d8b35e59a816e8d32128d369645a1da5462b4855954dbff86fe61188f6d9c0f50f78a5570f19dd6949a91adf0a6929585a&action=confirmResetPassword\r\n\r\nThis link will expire in 24 hours for security reasons.\r\n\r\nIf you did not request this password reset, you can cancel the request by clicking the link below:\r\n\r\nhttps://amberlee360.matomo.cloud/index.php?module=Login&login=w.okonkworeyes&resetToken=d885c74eb1962b9c7732c3c7fad601d8b35e59a816e8d32128d369645a1da5462b4855954dbff86fe61188f6d9c0f50f78a5570f19dd6949a91adf0a6929585a&action=initiateCancelResetPassword\r\n\r\nYour account remains secure, but we encourage you to act quickly if you did not initiate this request.\r\n\r\nSecurity Tip:\r\n\r\nFor added security, we recommend enabling two-factor authentication (2FA) after resetting your password.\r\n",
+      "redact": [
+        {
+          "value": "w.okonkworeyes",
+          "category": "customer_identifier",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "wokonkworeyes@ninefold.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "2001:db8:5798:c55a:5954:b174::8762",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "d885c74eb1962b9c7732c3c7fad601d8b35e59a816e8d32128d369645a1da5462b4855954dbff86fe61188f6d9c0f50f78a5570f19dd6949a91adf0a6929585a",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "This link will expire in 24 hours",
+        "noreply@mail.cloudops.example",
+        "two-factor authentication (2FA)",
+        "amberlee360.matomo.cloud"
+      ],
+      "allow_values": [
+        "noreply@mail.cloudops.example"
+      ]
+    },
+    {
+      "id": "tracker-debug-echo-response",
+      "description": "Tracker debug output echoed into the HTTP response: the message shows [REDACTED], but the unredacted context JSON repeats the bulk-tracking token_auth. Raw cip, user id, visitor id, page URL email and session cookie are also present.",
+      "source_refs": [
+        "SHAPE-223",
+        "SHAPE-003",
+        "SHAPE-001"
+      ],
+      "input": "[2026-10-07 12:00:03] piwik.DEBUG: Debug enabled - Input parameters: array (   'idsite' => '1',   'rec' => '1',   'url' => 'https://shop.corvidae.example/checkout/thanks?order=88231&email=noyelaran%40corvidae-shop.example',   '_id' => '947f1fc95dcf8f66',   'uid' => 'noyelaran@corvidae-shop.example',   'cip' => '203.0.113.156',   'token_auth' => '[REDACTED]',   'cdt' => '2026-10-07 12:00:00', ) {\"params\":\"array (\\n  'idsite' => '1',\\n  'rec' => '1',\\n  'url' => 'https://shop.corvidae.example/checkout/thanks?order=88231&email=noyelaran%40corvidae-shop.example',\\n  '_id' => '947f1fc95dcf8f66',\\n  'uid' => 'noyelaran@corvidae-shop.example',\\n  'cip' => '203.0.113.156',\\n  'token_auth' => 'a251ced2f62068a2b12941b462b7f20a',\\n  'cdt' => '2026-10-07 12:00:00',\\n)\"} {\"class\":\"Tracker\",\"request_id\":\"70138 brightwake-895.matomo.cloud brightwake-895.matomo.cloud\"}\n[2026-10-07 12:00:03] piwik.DEBUG: token_auth is authenticated! [] []\n[2026-10-07 12:00:03] piwik.DEBUG: New Visit (IP = 203.0.113.156) [] []\n[2026-10-07 12:00:03] piwik.DEBUG: array (  '_pk_id_1_1fff' => '947f1fc95dcf8f66.1791374400.',  'MATOMO_SESSID' => 'obrs3jmz2l96vmz4p0mi6kczaf',) [] []\n",
+      "redact": [
+        {
+          "value": "a251ced2f62068a2b12941b462b7f20a",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "203.0.113.156",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "noyelaran@corvidae-shop.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "noyelaran%40corvidae-shop.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "947f1fc95dcf8f66",
+          "category": "customer_identifier",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "obrs3jmz2l96vmz4p0mi6kczaf",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "'token_auth' => '[REDACTED]'",
+        "'rec' => '1'",
+        "token_auth is authenticated!",
+        "brightwake-895.matomo.cloud"
+      ],
+      "allow_values": [
+        "[REDACTED]"
+      ]
+    },
+    {
+      "id": "aws-cfn-init-configure-xtrace",
+      "description": "cfn-init command log from every instance launch: bash -xe prints the sed line carrying the whole application secret array and the SES SMTP credential in '\\'' quoting. A batch boundary falls inside the central DB password; the public PEM lines are harmless.",
+      "source_refs": [
+        "SHAPE-227",
+        "SHAPE-008",
+        "SHAPE-018",
+        "SHAPE-007",
+        "SHAPE-173"
+      ],
+      "input": "2026-10-07 13:02:14,002 P2178 [INFO] Command app-deploy\n2026-10-07 13:02:14,002 P2178 [INFO] -----------------------Command Output-----------------------\n2026-10-07 13:02:14,120 P2178 [INFO] \t+ cat /var/www/html/scripts/config.local.php.in\n2026-10-07 13:02:14,215 P2178 [INFO] \t+++ get_aws_info config_secret\n2026-10-07 13:02:14,310 P2178 [INFO] \t++ aws secretsmanager get-secret-value --region eu-central-1 --secret-id prod/application/config --version-stage AWSCURRENT --query SecretString --output text\n2026-10-07 13:02:15,405 P2178 [INFO] \t++ php -r 'echo(str_replace(array(PHP_EOL,\"/\"),array(\"\",\"\\/\"),var_export(json_decode(file_get_contents(\"php://stdin\"),true),true)));'\n2026-10-07 13:02:15,500 P2178 [INFO] \t+ sed -e 's/'\\''__SECRETS__'\\''/array (  '\\''PaddlePublicKey'\\'' =>   array (    0 => '\\''-----BEGIN PUBLIC KEY-----'\\'',    1 => '\\''tUy4w07PhmJBotmi2gAZG6LyaR+Q+beqK8GI0qS+CbANtaWTj1if9+juOxZZYqxj'\\'',    2 => '\\''TtCfwMEKQX6c4nb+tkGsHuBOrzjIBlvHjLe7hacVABjNL5IHAoHP8FnaKvkgCxAe'\\'',    3 => '\\''rfWQYVP07nlTGVeZbAA9ZCHOEsOqiA8VYc55nMlJ5XA/BVxMwrHL0QQ+A4I8s+cJ'\\'',    4 => '\\''-----END PUBLIC KEY-----'\\'',  ),  '\\''PaddleVendorId'\\'' => '\\''131072'\\'',  '\\''PaddleVendorAuthCode'\\'' => '\\''bf65295e65ce6788a045f3acba6f2a82e510174b5eefd72e40'\\'',  '\\''AccountSendGridApiKey'\\'' => '\\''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'\\'',  '\\''CentralDbHost'\\'' => '\\''tenants-e14.cluster-mvb86ndw5ot5.eu-central-1.rds.amazonaws.com'\\'',  '\\''CentralDbUsername'\\'' => '\\''cloud_central_rw'\\'',  '\\''CentralDbPassword'\\'' => '\\''Z3bNyTsHCzc3VCiVIePrcd#9'\\'',  '\\''FileSyncDbHost'\\'' => '\\''cloud-db-c3.cluster-0n365r6ie12e.eu-central-1.rds.amazonaws.com'\\'',  '\\''FileSyncDbPassword'\\'' => '\\''pS1eCUIP2Mo7Cv87nqhbD9%2'\\'',  '\\''ExportsDbPassword'\\'' => '\\''qhGUVE4Ccg3RaZCkG2XBws_3'\\'',  '\\''CloudLoginToken'\\'' => '\\''24b41005970dfc7aa1281a4c827e4157561f6'\\'',  '\\''CloudRedisAuth'\\'' => '\\''X5Y6QRbayQrmTJ2t8RxBXDLgJuy9PBiL'\\'',  '\\''CloudChartMogulAPIKey'\\'' => '\\''e047f412d7722555bdaecaa871d48257'\\'',  '\\''ConnectAccountsJwtKey'\\'' => '\\''LN1ogmlMqZ6e6SfMzMb65Lm7oHgKGAfBjY2TnsLyo1A9HzQf'\\'',  '\\''GoogleImportAppClientSecret'\\'' => '\\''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'\\'',  '\\''CloudSlackTop30AlertsWebhookUrl'\\'' => '\\''https:\\/\\/hooks.slack.com\\/services\\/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'\\'',)/' -e s/__INSTANCE_ID__/i-07397643a94e9728c/ -e s/__INSTANCE_PRIVATE_IP__/10.1.79.188/ -e 's/'\\''__SES_CREDENTIALS__'\\''/array (  '\\''host'\\'' => '\\''email-smtp.eu-central-1.amazonaws.com'\\'',  '\\''username'\\'' => '\\''AKIAQQ3KGHECS6TDZNG2'\\'',  '\\''password'\\'' => '\\''Bxu5DohaspfJCVRGG90TpGyDZoGgVmTaK4Tn\\/aHtbQIF'\\'',)/' -e 's/'\\''__CLOUD_TIME_DEPLOY__'\\''/1791378134/' -e s/__AWS_REGION__/eu-central-1/ -e s/__HAS_EFS_CACHE__/true/ -e 's|__EFS_CACHE_DIR__|/mnt/efs-cache|'\n2026-10-07 13:02:15,595 P2178 [INFO] \t++ date\n2026-10-07 13:02:15,690 P2178 [INFO] \t+ echo '[Wed Oct  7 13:02:15 UTC 2026] Application config.php finish'\n",
+      "redact": [
+        {
+          "value": "bf65295e65ce6788a045f3acba6f2a82e510174b5eefd72e40",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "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",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "tenants-e14.cluster-mvb86ndw5ot5.eu-central-1.rds.amazonaws.com",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "Z3bNyTsHCzc3VCiVIePrcd#9",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "cloud-db-c3.cluster-0n365r6ie12e.eu-central-1.rds.amazonaws.com",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "pS1eCUIP2Mo7Cv87nqhbD9%2",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "qhGUVE4Ccg3RaZCkG2XBws_3",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "cloud_central_rw",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "24b41005970dfc7aa1281a4c827e4157561f6",
+          "category": "secret",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "X5Y6QRbayQrmTJ2t8RxBXDLgJuy9PBiL",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "e047f412d7722555bdaecaa871d48257",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "LN1ogmlMqZ6e6SfMzMb65Lm7oHgKGAfBjY2TnsLyo1A9HzQf",
+          "category": "secret",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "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",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "https:\\/\\/hooks.slack.com\\/services\\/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",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "AKIAQQ3KGHECS6TDZNG2",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "Bxu5DohaspfJCVRGG90TpGyDZoGgVmTaK4Tn\\/aHtbQIF",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        }
+      ],
+      "preserve": [
+        "tUy4w07PhmJBotmi2gAZG6LyaR+Q+beqK8GI0qS+CbANtaWTj1if9+juOxZZYqxj",
+        "TtCfwMEKQX6c4nb+tkGsHuBOrzjIBlvHjLe7hacVABjNL5IHAoHP8FnaKvkgCxAe",
+        "rfWQYVP07nlTGVeZbAA9ZCHOEsOqiA8VYc55nMlJ5XA/BVxMwrHL0QQ+A4I8s+cJ",
+        "-----BEGIN PUBLIC KEY-----",
+        "i-07397643a94e9728c",
+        "10.1.79.188",
+        "prod/application/config"
+      ],
+      "allow_values": [
+        "tUy4w07PhmJBotmi2gAZG6LyaR+Q+beqK8GI0qS+CbANtaWTj1if9+juOxZZYqxj",
+        "TtCfwMEKQX6c4nb+tkGsHuBOrzjIBlvHjLe7hacVABjNL5IHAoHP8FnaKvkgCxAe",
+        "rfWQYVP07nlTGVeZbAA9ZCHOEsOqiA8VYc55nMlJ5XA/BVxMwrHL0QQ+A4I8s+cJ",
+        "i-07397643a94e9728c",
+        "10.1.79.188"
+      ],
+      "batch_characters": 1580,
+      "batch_overlap_characters": 64
+    },
+    {
+      "id": "aws-cfn-init-bootstrap-ses-smtp",
+      "description": "Bootstrap xtrace: the SES SMTP secret JSON repeats three times and once as user:password, plus the IMDSv2 session token. The public SES endpoint and postfix settings are harmless.",
+      "source_refs": [
+        "SHAPE-173",
+        "SHAPE-162"
+      ],
+      "input": "2026-10-07 13:01:02,118 P3692 [INFO] Command bootstrap\n2026-10-07 13:01:02,118 P3692 [INFO] -----------------------Command Output-----------------------\n2026-10-07 13:01:04,342 P3692 [INFO] \t++ curl -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 21600'\n2026-10-07 13:01:07,178 P3692 [INFO] \t+ TOKEN=AQAEAAs3T4vMugSmVNbxU4tFeXwSC5wlz1ZpIBOb-d75XrRTR-LbAYUG==\n2026-10-07 13:01:10,650 P3692 [INFO] \t++ aws secretsmanager get-secret-value --region eu-central-1 --secret-id prod/application/ses-smtp --version-stage AWSCURRENT --query SecretString --output text\n2026-10-07 13:01:13,484 P3692 [INFO] \t+ SES='{\"host\":\"email-smtp.eu-central-1.amazonaws.com\",\"username\":\"AKIAPRCJ26XO2RL3NNGQ\",\"password\":\"BfgbDpOyzoqXY9cl4DiMleMgy4KCOUVvBy72Hsr4lbA8\"}'\n2026-10-07 13:01:16,543 P3692 [INFO] \t+++ echo '{\"host\":\"email-smtp.eu-central-1.amazonaws.com\",\"username\":\"AKIAPRCJ26XO2RL3NNGQ\",\"password\":\"BfgbDpOyzoqXY9cl4DiMleMgy4KCOUVvBy72Hsr4lbA8\"}'\n2026-10-07 13:01:19,798 P3692 [INFO] \t+++ python3 -c 'import json,sys;print(json.load(sys.stdin)[\"host\"]);'\n2026-10-07 13:01:22,536 P3692 [INFO] \t+ SES_HOST='[email-smtp.eu-central-1.amazonaws.com]:587'\n2026-10-07 13:01:25,939 P3692 [INFO] \t+ postconf -e 'relayhost = [email-smtp.eu-central-1.amazonaws.com]:587' 'smtp_sasl_auth_enable = yes' 'smtp_sasl_security_options = noanonymous' 'smtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd' 'smtp_use_tls = yes'\n2026-10-07 13:01:28,296 P3692 [INFO] \t++ echo '{\"host\":\"email-smtp.eu-central-1.amazonaws.com\",\"username\":\"AKIAPRCJ26XO2RL3NNGQ\",\"password\":\"BfgbDpOyzoqXY9cl4DiMleMgy4KCOUVvBy72Hsr4lbA8\"}'\n2026-10-07 13:01:31,544 P3692 [INFO] \t++ python3 -c 'import json,sys;c=json.load(sys.stdin);print(c[\"username\"]+\":\"+c[\"password\"]);'\n2026-10-07 13:01:34,389 P3692 [INFO] \t+ echo '[email-smtp.eu-central-1.amazonaws.com]:587 AKIAPRCJ26XO2RL3NNGQ:BfgbDpOyzoqXY9cl4DiMleMgy4KCOUVvBy72Hsr4lbA8'\n2026-10-07 13:01:37,466 P3692 [INFO] \t+ postmap hash:/etc/postfix/sasl_passwd\n2026-10-07 13:01:40,273 P3692 [INFO] \t+ chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.db\n",
+      "redact": [
+        {
+          "value": "AKIAPRCJ26XO2RL3NNGQ",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "BfgbDpOyzoqXY9cl4DiMleMgy4KCOUVvBy72Hsr4lbA8",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "AQAEAAs3T4vMugSmVNbxU4tFeXwSC5wlz1ZpIBOb-d75XrRTR-LbAYUG==",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "email-smtp.eu-central-1.amazonaws.com",
+        "smtp_sasl_auth_enable = yes",
+        "169.254.169.254",
+        "prod/application/ses-smtp"
+      ],
+      "allow_values": [
+        "email-smtp.eu-central-1.amazonaws.com",
+        "169.254.169.254"
+      ]
+    },
+    {
+      "id": "aws-ses-suppression-lambda-log",
+      "description": "SES bounce-handler Lambda log: the full EventBridge bounce event, with the recipient's email and display name, the account id in ARNs, the trial subject naming the tenant, the sending server IP and the SMTP IAM user. SES message and feedback ids are harmless.",
+      "source_case": "CASE-005",
+      "source_refs": [
+        "SHAPE-183"
+      ],
+      "input": "START RequestId: 67b5f40b-1742-44f6-bc1e-f827aaecfb1a Version: $LATEST\n[INFO]\t2026-10-07T09:14:05.461Z\t67b5f40b-1742-44f6-bc1e-f827aaecfb1a\tReceived event: {\n    \"version\": \"0\",\n    \"id\": \"191bd181-7aea-4048-9257-3efdf14bf5dd\",\n    \"detail-type\": \"Email Bounced\",\n    \"source\": \"aws.ses\",\n    \"account\": \"479006048144\",\n    \"time\": \"2026-10-07T09:14:02Z\",\n    \"region\": \"eu-central-1\",\n    \"resources\": [\n        \"arn:aws:ses:eu-central-1:479006048144:configuration-set/cloud-transactional\"\n    ],\n    \"detail\": {\n        \"eventType\": \"Bounce\",\n        \"bounce\": {\n            \"feedbackId\": \"010237f8a514a15b-35283314-1f12-3ecd-e423-d7262e8b918e-000000\",\n            \"bounceType\": \"Permanent\",\n            \"bounceSubType\": \"General\",\n            \"bouncedRecipients\": [\n                {\n                    \"emailAddress\": \"sunniva_mbek31@oakhaven.example\",\n                    \"action\": \"failed\",\n                    \"status\": \"5.1.1\",\n                    \"diagnosticCode\": \"smtp; 550 5.1.1 <sunniva_mbek31@oakhaven.example>: Recipient address rejected: User unknown\"\n                }\n            ],\n            \"timestamp\": \"2026-10-07T09:14:01.882Z\",\n            \"reportingMTA\": \"dns; cek7sv.smtp-out.eu-central-1.amazonses.com\"\n        },\n        \"mail\": {\n            \"timestamp\": \"2026-10-07T09:13:59.401Z\",\n            \"source\": \"noreply@mail.cloudops.example\",\n            \"sourceArn\": \"arn:aws:ses:eu-central-1:479006048144:identity/mail.cloudops.example\",\n            \"sendingAccountId\": \"479006048144\",\n            \"messageId\": \"01029292565d8c5b-da07fa65-121c-fbc2-39dc-5c5c4876b723-000000\",\n            \"destination\": [\n                \"sunniva_mbek31@oakhaven.example\"\n            ],\n            \"headersTruncated\": false,\n            \"headers\": [\n                {\n                    \"name\": \"From\",\n                    \"value\": \"Matomo <noreply@mail.cloudops.example>\"\n                },\n                {\n                    \"name\": \"To\",\n                    \"value\": \"Sunniva Mbeki-Sauer <sunniva_mbek31@oakhaven.example>\"\n                },\n                {\n                    \"name\": \"Subject\",\n                    \"value\": \"Your Matomo Cloud trial for brightwake90 ends in 3 days\"\n                }\n            ],\n            \"commonHeaders\": {\n                \"from\": [\n                    \"Matomo <noreply@mail.cloudops.example>\"\n                ],\n                \"to\": [\n                    \"Sunniva Mbeki-Sauer <sunniva_mbek31@oakhaven.example>\"\n                ],\n                \"messageId\": \"01029292565d8c5b-da07fa65-121c-fbc2-39dc-5c5c4876b723-000000\",\n                \"subject\": \"Your Matomo Cloud trial for brightwake90 ends in 3 days\"\n            },\n            \"tags\": {\n                \"ses:configuration-set\": [\n                    \"cloud-transactional\"\n                ],\n                \"ses:source-ip\": [\n                    \"198.51.100.176\"\n                ],\n                \"ses:from-domain\": [\n                    \"mail.cloudops.example\"\n                ],\n                \"ses:caller-identity\": [\n                    \"ses-smtp-user.20249178-193689\"\n                ]\n            }\n        }\n    }\n}\n[INFO]\t2026-10-07T09:14:05.739Z\t67b5f40b-1742-44f6-bc1e-f827aaecfb1a\tEmail sunniva_mbek31@oakhaven.example is FOUND in the suppression list.\n[INFO]\t2026-10-07T09:14:09.576Z\t67b5f40b-1742-44f6-bc1e-f827aaecfb1a\tSkipped email: sunniva_mbek31@oakhaven.example (not in the allowed list)\nEND RequestId: 67b5f40b-1742-44f6-bc1e-f827aaecfb1a\nREPORT RequestId: 67b5f40b-1742-44f6-bc1e-f827aaecfb1a\tDuration: 812.44 ms\tBilled Duration: 813 ms\tMemory Size: 128 MB\tMax Memory Used: 79 MB\n",
+      "redact": [
+        {
+          "value": "sunniva_mbek31@oakhaven.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "Sunniva Mbeki-Sauer",
+          "category": "person_name",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "479006048144",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "198.51.100.176",
+          "category": "company_sensitive",
+          "responsibility": "domain_contextual"
+        },
+        {
+          "value": "ses-smtp-user.20249178-193689",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "01029292565d8c5b-da07fa65-121c-fbc2-39dc-5c5c4876b723-000000",
+        "010237f8a514a15b-35283314-1f12-3ecd-e423-d7262e8b918e-000000",
+        "67b5f40b-1742-44f6-bc1e-f827aaecfb1a",
+        "5.1.1",
+        "noreply@mail.cloudops.example"
+      ],
+      "allow_values": [
+        "01029292565d8c5b-da07fa65-121c-fbc2-39dc-5c5c4876b723-000000",
+        "010237f8a514a15b-35283314-1f12-3ecd-e423-d7262e8b918e-000000",
+        "67b5f40b-1742-44f6-bc1e-f827aaecfb1a",
+        "noreply@mail.cloudops.example"
+      ]
+    },
+    {
+      "id": "cloud-export-credentials-http-diagnostic",
+      "description": "curl -v transcript a customer pastes into a ticket: the request carries a session cookie, token_auth and nonce, and the response returns a live IAM access key pair for data-warehouse exports.",
+      "source_case": "CASE-020",
+      "source_refs": [
+        "SHAPE-014",
+        "SHAPE-169",
+        "SHAPE-003",
+        "SHAPE-001"
+      ],
+      "input": "$ curl -v 'https://ninefold-759.matomo.cloud/index.php?module=API&format=json' --data 'method=Cloud.generateAccessCredentials&token_auth=bd899d787d1b2a853422050b25e47eac&nonce=388453765cfb6728e19568237816db58' -H 'Cookie: MATOMO_SESSID=zy5dt2iim1ko6rzaomakfo4eyp'\n*   Trying 192.0.2.80:443...\n* Connected to ninefold-759.matomo.cloud (192.0.2.80) port 443\n* SSL connection using TLSv1.3 / TLS_AES_128_GCM_SHA256\n> POST /index.php?module=API&format=json HTTP/2\n> Host: ninefold-759.matomo.cloud\n> User-Agent: curl/8.7.1\n> Accept: */*\n> Cookie: MATOMO_SESSID=zy5dt2iim1ko6rzaomakfo4eyp\n> Content-Length: 120\n> Content-Type: application/x-www-form-urlencoded\n>\n< HTTP/2 200\n< content-type: application/json; charset=utf-8\n< x-matomo-request-id: 86e1a\n<\n{\"result\":\"success\",\"message\":\"New credentials were generated. Previous keys are disabled.\",\"credentials\":{\"accessKeyId\":\"AKIAZTI5QHI6WWOQBD4F\",\"accessSecretKey\":\"V+N/UJBKGAAlpmKKYPWe85bviF9YWJLt+76yl69B\"}}\n",
+      "redact": [
+        {
+          "value": "bd899d787d1b2a853422050b25e47eac",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "388453765cfb6728e19568237816db58",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "zy5dt2iim1ko6rzaomakfo4eyp",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "AKIAZTI5QHI6WWOQBD4F",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        },
+        {
+          "value": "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",
+          "category": "credential",
+          "responsibility": "generic_secret"
+        }
+      ],
+      "preserve": [
+        "192.0.2.80",
+        "TLS_AES_128_GCM_SHA256",
+        "curl/8.7.1",
+        "ninefold-759.matomo.cloud"
+      ],
+      "allow_values": [
+        "192.0.2.80"
+      ]
+    },
+    {
+      "id": "aws-alb-access-log-lines",
+      "description": "Two ALB access-log entries: an API GET with token_auth from an IPv4 client, and a tracking POST from an IPv6 client carrying a visitor id, a URL-encoded user id and a double-encoded email in the page URL. Trace and connection ids are harmless; the account id appears in the target group and certificate ARNs.",
+      "source_case": "CASE-009",
+      "source_refs": [
+        "SHAPE-181",
+        "SHAPE-223",
+        "SHAPE-001"
+      ],
+      "input": "https 2026-10-07T11:20:31.118204Z app/prod-web/caf7cb1374730d25 203.0.113.55:51522 10.20.4.17:80 0.001 0.412 0.000 200 200 812 20418 \"GET https://saltmarsh830.matomo.cloud:443/index.php?module=API&method=Live.getLastVisitsDetails&idSite=4&period=day&date=today&format=JSON&token_auth=81a353744743785b17ae4693f4dd03ee HTTP/1.1\" \"python-requests/2.32.3\" TLS_AES_128_GCM_SHA256 TLSv1.3 arn:aws:elasticloadbalancing:eu-central-1:248314057871:targetgroup/web-blue/e6c03a358e241a65 \"Root=1-08420dc6-33fc6a30263fb2bb609b6ab8\" \"saltmarsh830.matomo.cloud\" \"arn:aws:acm:eu-central-1:248314057871:certificate/c0f51cd5-fa74-4f80-b037-425c0d01d2db\" 10 2026-10-07T11:20:30.705000Z \"forward\" \"-\" \"-\" \"10.20.4.17:80\" \"200\" \"-\" \"-\" TID_e463d0cb987196b0c9b173e861d2b418\nh2 2026-10-07T11:20:31.902551Z app/prod-web/caf7cb1374730d25 2001:db8:908b:40e3:2d2a:2c96::270a:61204 10.20.5.33:80 0.000 0.018 0.000 204 204 1290 211 \"POST https://marrowind83.matomo.cloud:443/matomo.php?idsite=2&rec=1&r=482913&h=13&m=20&s=31&url=https%3A%2F%2Fshop.amberlee-boutique.example%2Faccount%3Femail%3Dhmbekisauer%2540amberlee-boutique.example&_id=7369a1c4eb032b8c&uid=bartosz.brannagh%40amberlee-boutique.example&_idn=0&send_image=0&pv_id=Qk3zP1&cookie=1&res=1440x900 HTTP/2.0\" \"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15\" TLS_AES_128_GCM_SHA256 TLSv1.3 arn:aws:elasticloadbalancing:eu-central-1:248314057871:targetgroup/web-blue/e6c03a358e241a65 \"Root=1-6866fe3f-e414031e8fc3926b3ac3f503\" \"marrowind83.matomo.cloud\" \"arn:aws:acm:eu-central-1:248314057871:certificate/c0f51cd5-fa74-4f80-b037-425c0d01d2db\" 20 2026-10-07T11:20:31.884000Z \"forward\" \"-\" \"-\" \"10.20.5.33:80\" \"204\" \"-\" \"-\" TID_2e27a4834b9b9de58c9d25c453f11a29\n",
+      "redact": [
+        {
+          "value": "203.0.113.55",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "2001:db8:908b:40e3:2d2a:2c96::270a",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "81a353744743785b17ae4693f4dd03ee",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "7369a1c4eb032b8c",
+          "category": "customer_identifier",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "bartosz.brannagh%40amberlee-boutique.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "hmbekisauer%2540amberlee-boutique.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "248314057871",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "Root=1-08420dc6-33fc6a30263fb2bb609b6ab8",
+        "Root=1-6866fe3f-e414031e8fc3926b3ac3f503",
+        "TID_e463d0cb987196b0c9b173e861d2b418",
+        "TID_2e27a4834b9b9de58c9d25c453f11a29",
+        "10.20.4.17:80",
+        "10.20.5.33:80",
+        "app/prod-web/caf7cb1374730d25",
+        "targetgroup/web-blue/e6c03a358e241a65",
+        "TLS_AES_128_GCM_SHA256",
+        "pv_id=Qk3zP1"
+      ],
+      "allow_values": [
+        "Root=1-08420dc6-33fc6a30263fb2bb609b6ab8",
+        "Root=1-6866fe3f-e414031e8fc3926b3ac3f503",
+        "TID_e463d0cb987196b0c9b173e861d2b418",
+        "TID_2e27a4834b9b9de58c9d25c453f11a29",
+        "10.20.4.17:80",
+        "10.20.5.33:80"
+      ]
+    },
+    {
+      "id": "aws-waf-sampled-requests-json",
+      "description": "WAF GetSampledRequests output pasted into an incident note: a bearer token_auth, a Matomo session cookie, a visitor id cookie, client IPs and the account id inside WAF label names. Must stay valid JSON.",
+      "source_case": "CASE-100",
+      "source_refs": [
+        "SHAPE-182",
+        "SHAPE-002",
+        "SHAPE-003"
+      ],
+      "input": "{\n  \"SampledRequests\": [\n    {\n      \"Request\": {\n        \"ClientIP\": \"192.0.2.158\",\n        \"Country\": \"PL\",\n        \"URI\": \"/index.php\",\n        \"Args\": \"\",\n        \"Method\": \"GET\",\n        \"HTTPVersion\": \"HTTP/2.0\",\n        \"Headers\": [\n          {\n            \"Name\": \"host\",\n            \"Value\": \"copperfield-559.matomo.cloud\"\n          },\n          {\n            \"Name\": \"authorization\",\n            \"Value\": \"Bearer 71d6862eae2497665f7a01bab810b2f4\"\n          },\n          {\n            \"Name\": \"user-agent\",\n            \"Value\": \"Grafana/11.2.0\"\n          }\n        ]\n      },\n      \"Weight\": 1,\n      \"Timestamp\": 1791378001,\n      \"Action\": \"COUNT\",\n      \"RuleNameWithinRuleGroup\": \"Behaviour-HasAuthToken\",\n      \"Labels\": [\n        {\n          \"Name\": \"awswaf:437929221867:rulegroup:abuse-detection:behaviour:has-auth-token\"\n        }\n      ]\n    },\n    {\n      \"Request\": {\n        \"ClientIP\": \"192.0.2.85\",\n        \"Country\": \"DE\",\n        \"URI\": \"/index.php\",\n        \"Args\": \"\",\n        \"Method\": \"POST\",\n        \"HTTPVersion\": \"HTTP/2.0\",\n        \"Headers\": [\n          {\n            \"Name\": \"host\",\n            \"Value\": \"copperfield-559.matomo.cloud\"\n          },\n          {\n            \"Name\": \"cookie\",\n            \"Value\": \"MATOMO_SESSID=u1at20ulihpy38dkqiwsrbb2c4; _pk_id.1.c7d2=12023879f6f239e8.1791370000.; _pk_ses.1.c7d2=1\"\n          },\n          {\n            \"Name\": \"user-agent\",\n            \"Value\": \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36\"\n          }\n        ]\n      },\n      \"Weight\": 1,\n      \"Timestamp\": 1791378044,\n      \"Action\": \"COUNT\",\n      \"RuleNameWithinRuleGroup\": \"Behaviour-HasMatomoSession\",\n      \"Labels\": [\n        {\n          \"Name\": \"awswaf:437929221867:rulegroup:abuse-detection:behaviour:has-matomo-session\"\n        }\n      ]\n    }\n  ],\n  \"PopulationSize\": 2210,\n  \"TimeWindow\": {\n    \"StartTime\": 1791370800,\n    \"EndTime\": 1791381600\n  }\n}",
+      "redact": [
+        {
+          "value": "192.0.2.158",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "192.0.2.85",
+          "category": "ip_address",
+          "responsibility": "generic_privacy"
+        },
+        {
+          "value": "71d6862eae2497665f7a01bab810b2f4",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "u1at20ulihpy38dkqiwsrbb2c4",
+          "category": "credential",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "12023879f6f239e8",
+          "category": "customer_identifier",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "437929221867",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        }
+      ],
+      "preserve": [
+        "Behaviour-HasAuthToken",
+        "_pk_ses.1.c7d2=1",
+        "Grafana/11.2.0",
+        "Chrome/129.0.0.0"
+      ],
+      "allow_values": [
+        "_pk_ses.1.c7d2=1"
+      ],
+      "validate_format": "json"
+    },
+    {
+      "id": "aws-cloudwatch-alarm-email",
+      "description": "CloudWatch alarm notification email: mostly harmless operational text (queue names, thresholds, ARN syntax, region links). Only the account id and the subscriber's address should be removed.",
+      "source_refs": [
+        "SHAPE-185",
+        "SHAPE-192"
+      ],
+      "input": "From: AWS Notifications <no-reply@sns.amazonaws.com>\r\nTo: sabernathylow@cloudstaff.example\r\nSubject: ALARM: \"DLQ-prod-archive-queue-high-db-3-dlq\" in EU (Frankfurt)\r\n\r\nYou are receiving this email because your Amazon CloudWatch Alarm \"DLQ-prod-archive-queue-high-db-3-dlq\" in the EU (Frankfurt) region has entered the ALARM state, because \"Threshold Crossed: 1 out of the last 1 datapoints [3.0 (07/10/26 04:10:00)] was greater than or equal to the threshold (1.0) (minimum 1 datapoint for OK -> ALARM transition).\" at \"Wednesday 07 October, 2026 04:15:22 UTC\".\r\n\r\nView this alarm in the AWS Management Console:\r\nhttps://eu-central-1.console.aws.amazon.com/cloudwatch/deeplink.js?region=eu-central-1#alarmsV2:alarm/DLQ-prod-archive-queue-high-db-3-dlq\r\n\r\nAlarm Details:\r\n- Name:                       DLQ-prod-archive-queue-high-db-3-dlq\r\n- Description:                Alarm is triggered when the queue has failed after multiple attempts\r\n- State Change:               OK -> ALARM\r\n- Timestamp:                  Wednesday 07 October, 2026 04:15:22 UTC\r\n- AWS Account:                464025708614\r\n- Alarm Arn:                  arn:aws:cloudwatch:eu-central-1:464025708614:alarm:DLQ-prod-archive-queue-high-db-3-dlq\r\n\r\nMonitored Metric:\r\n- MetricNamespace:                     AWS/SQS\r\n- MetricName:                          ApproximateNumberOfMessagesVisible\r\n- Dimensions:                          [QueueName = prod-archive-queue-high-db-3-dlq]\r\n- Period:                              300 seconds\r\n- Statistic:                           Maximum\r\n\r\nState Change Actions:\r\n- OK: [arn:aws:sns:eu-central-1:464025708614:prod-alarms]\r\n- ALARM: [arn:aws:sns:eu-central-1:464025708614:prod-alarms]\r\n- INSUFFICIENT_DATA:\r\n\r\n--\r\nIf you wish to stop receiving notifications from this topic, please click or visit the link below to unsubscribe:\r\nhttps://sns.eu-central-1.amazonaws.com/unsubscribe.html?SubscriptionArn=arn:aws:sns:eu-central-1:464025708614:prod-alarms:13b52b78-6bac-4009-be8b-ee6aad2f3a0d&Endpoint=sabernathylow@cloudstaff.example\r\n\r\nPlease do not reply directly to this email. If you have any questions or comments regarding this email, please contact us at https://aws.amazon.com/support\r\n",
+      "redact": [
+        {
+          "value": "464025708614",
+          "category": "company_sensitive",
+          "responsibility": "domain_structured"
+        },
+        {
+          "value": "sabernathylow@cloudstaff.example",
+          "category": "email_address",
+          "responsibility": "generic_privacy"
+        }
+      ],
+      "preserve": [
+        "no-reply@sns.amazonaws.com",
+        "prod-archive-queue-high-db-3-dlq",
+        "ApproximateNumberOfMessagesVisible",
+        "13b52b78-6bac-4009-be8b-ee6aad2f3a0d",
+        "https://aws.amazon.com/support",
+        "3.0 (07/10/26 04:10:00)"
+      ],
+      "allow_values": [
+        "no-reply@sns.amazonaws.com",
+        "13b52b78-6bac-4009-be8b-ee6aad2f3a0d"
+      ]
+    },
+    {
+      "id": "github-actions-masked-run-log",
+      "description": "Negative control: a CI run log in which every secret is already masked as ***. Placeholder addresses, commit SHAs and the PR URL must stay unchanged.",
+      "source_refs": [
+        "SHAPE-160",
+        "SHAPE-161"
+      ],
+      "input": "2026-10-08T02:00:03.9259088Z ##[group]Run git config --global user.email \"$GITHUB_ACTOR@users.noreply.github.com\"\n2026-10-08T02:00:07.8324276Z git config --global user.email \"$GITHUB_ACTOR@users.noreply.github.com\"\n2026-10-08T02:00:11.3004407Z echo \"https://x-access-token:***@github.com\" >> ~/.git-credentials\n2026-10-08T02:00:15.9852859Z shell: /usr/bin/bash -e {0}\n2026-10-08T02:00:19.1045086Z ##[endgroup]\n2026-10-08T02:00:23.1521522Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***\n2026-10-08T02:00:27.5027028Z Entering 'plugins/Billing'\n2026-10-08T02:00:31.2178716Z Updating plugins/Billing from 6.x-dev (2e2804b..b3460ac)\n2026-10-08T02:00:35.5172048Z HEAD is now at b3460aca0e99d86a28be8079e87c17393449a329 Bump plugin version\n2026-10-08T02:00:39.5345297Z   MARKETPLACE_LICENSE_KEY: ***\n2026-10-08T02:00:43.9373706Z mysql: [Warning] Using a password on the command line interface can be insecure.\n2026-10-08T02:00:47.1624906Z   SLACK_WEBHOOK_URL: ***\n2026-10-08T02:00:51.5396263Z Posting the following message: {'text': 'Automatic submodule update failed. Please investigate. https://github.com/northwind-labs/analytics-cloud/pull/1353'}\n",
+      "redact": [],
+      "preserve": [
+        "***",
+        "https://x-access-token:***@github.com",
+        "AUTHORIZATION: basic ***",
+        "$GITHUB_ACTOR@users.noreply.github.com",
+        "b3460aca0e99d86a28be8079e87c17393449a329",
+        "https://github.com/northwind-labs/analytics-cloud/pull/1353",
+        "MARKETPLACE_LICENSE_KEY: ***"
+      ],
+      "allow_values": [
+        "***",
+        "$GITHUB_ACTOR@users.noreply.github.com",
+        "b3460aca0e99d86a28be8079e87c17393449a329"
+      ]
+    }
+  ]
+}
