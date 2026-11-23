@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "categories": [
+    "email",
+    "ipv4",
+    "ipv6",
+    "person_name",
+    "postal_address"
+  ],
+  "patterns": [
+    {
+      "id": "email.basic",
+      "category": "email",
+      "regex": "[\\p{L}\\p{N}._%+-]+@[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)+",
+      "validator": "email",
+      "examples": {
+        "match": [
+          "alice@example.com",
+          "jürgen.o+tag@mail.example.de",
+          "contact: bob.smith@example.org."
+        ],
+        "no_match": [
+          "a@b",
+          "user@localhost",
+          "@example.com",
+          "name@host.123"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-11-23"
+      }
+    },
+    {
+      "id": "ip.v4",
+      "category": "ipv4",
+      "regex": "\\d{1,3}(?:\\.\\d{1,3}){3}",
+      "validator": "ipv4",
+      "examples": {
+        "match": [
+          "198.51.100.42",
+          "from 10.0.0.1:8080",
+          "ip=203.0.113.7."
+        ],
+        "no_match": [
+          "999.1.1.1",
+          "1.2.3",
+          "version 1.2.3.4.5",
+          "1234.5.6.7",
+          "Chrome/129.0.0.0"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-11-23"
+      }
+    },
+    {
+      "id": "ip.v6",
+      "category": "ipv6",
+      "regex": "[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*[0-9A-Fa-f]",
+      "validator": "ipv6",
+      "examples": {
+        "match": [
+          "2001:db8::1",
+          "x ::ffff:10.0.0.1 y",
+          "fe80::1ff:fe23:4567:890a",
+          "client 2001:db8::270a:61204 sent"
+        ],
+        "no_match": [
+          "16:22:41",
+          "a:b",
+          "std::vector"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-11-23"
+      }
+    }
+  ],
+  "negative_corpus": [
+    "Release 1.2.3.4.5 shipped",
+    "Time: 2026-10-07 16:22:41",
+    "see RFC 5322 section 3.4.1",
+    "Piwik\\DataTable->addDataTable(Object(Piwik\\DataTable))"
+  ],
+  "allow": {
+    "values": [],
+    "patterns": [],
+    "networks": [
+      "0.0.0.0/32",
+      "127.0.0.0/8",
+      "169.254.0.0/16",
+      "::/128",
+      "::1/128",
+      "fe80::/10"
+    ]
+  }
+}

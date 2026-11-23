@@ -1,0 +1,33 @@
+{
+  "format": "text",
+  "input": "Contact sam.private@example.com about the service at 198.51.100.42.\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 0,
+      "source": [
+        8,
+        31
+      ],
+      "path": [],
+      "span": [
+        8,
+        31
+      ]
+    },
+    {
+      "category": "ipv4",
+      "level": 0,
+      "source": [
+        53,
+        66
+      ],
+      "path": [],
+      "span": [
+        53,
+        66
+      ]
+    }
+  ],
+  "masked": "Contact [PII_EMAIL] about the service at [PII_IPV4].\n"
+}

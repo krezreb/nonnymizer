@@ -1,0 +1,49 @@
+{
+  "format": "text",
+  "input": "<td>alice&#64;example.com</td><td>bob&commat;example.org</td>\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        4,
+        25
+      ],
+      "path": [
+        {
+          "codec": "html_entities",
+          "range": [
+            4,
+            25
+          ]
+        }
+      ],
+      "span": [
+        0,
+        17
+      ]
+    },
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        34,
+        56
+      ],
+      "path": [
+        {
+          "codec": "html_entities",
+          "range": [
+            34,
+            56
+          ]
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    }
+  ],
+  "masked": "<td>[PII_EMAIL]</td><td>[PII_EMAIL]</td>\n"
+}

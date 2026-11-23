@@ -1,0 +1,44 @@
+{
+  "format": "yaml",
+  "input": "data:\n  config: |\n    eyJjb250YWN0Ijog\n    ImJvYkBleGFtcGxl\n    Lm9yZyJ9\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 3,
+      "source": [
+        22,
+        72
+      ],
+      "path": [
+        {
+          "codec": "yaml_scalar",
+          "range": [
+            16,
+            73
+          ],
+          "at": "/data/config"
+        },
+        {
+          "codec": "base64",
+          "range": [
+            0,
+            42
+          ]
+        },
+        {
+          "codec": "json_string",
+          "range": [
+            13,
+            28
+          ],
+          "at": "/contact"
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    }
+  ],
+  "masked": "data:\n  config: |\n    eyJjb250YWN0Ijog\n    IltQSUlfRU1BSUxd\n    In0=\n"
+}

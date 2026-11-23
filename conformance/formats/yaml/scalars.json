@@ -1,0 +1,73 @@
+{
+  "format": "yaml",
+  "input": "owner: ana@example.org\nquoted: \"ip 10.0.0.2\"\nsingle: 'it''s 10.0.0.3'\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        7,
+        22
+      ],
+      "path": [
+        {
+          "codec": "yaml_scalar",
+          "range": [
+            7,
+            22
+          ],
+          "at": "/owner"
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    },
+    {
+      "category": "ipv4",
+      "level": 1,
+      "source": [
+        35,
+        43
+      ],
+      "path": [
+        {
+          "codec": "yaml_scalar",
+          "range": [
+            32,
+            43
+          ],
+          "at": "/quoted"
+        }
+      ],
+      "span": [
+        3,
+        11
+      ]
+    },
+    {
+      "category": "ipv4",
+      "level": 1,
+      "source": [
+        60,
+        68
+      ],
+      "path": [
+        {
+          "codec": "yaml_scalar",
+          "range": [
+            54,
+            68
+          ],
+          "at": "/single"
+        }
+      ],
+      "span": [
+        5,
+        13
+      ]
+    }
+  ],
+  "masked": "owner: '[PII_EMAIL]'\nquoted: \"ip [PII_IPV4]\"\nsingle: 'it''s [PII_IPV4]'\n"
+}

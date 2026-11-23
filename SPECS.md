@@ -250,9 +250,11 @@ The pattern catalog is one JSON file. JSON is used because both Python (standard
 Rules:
 
 - **Regex dialect.** Patterns use only syntax common to RE2 and the Rust `regex` crate: no lookaround, no backreferences, no possessive or atomic groups. Flags are inline (`(?i)`, `(?m)`, `(?s)`). Both engines run in linear time, which matters because train mode accepts patterns written by an LLM. The Python implementation uses the `google-re2` binding, not the standard `re` module, so that both implementations accept the same syntax and neither can backtrack catastrophically.
+- **Character classes.** `\w`, `\d`, `\s`, and `\b` are ASCII-only, as in RE2. The Rust `regex` crate makes them Unicode-aware by default, so the Rust implementation must compile them in ASCII mode (for example by rewriting `\w` to `(?-u:\w)`). Patterns use `\p{L}` and `\p{N}` for letters and digits in any script.
 - **PII group.** If a pattern has a named group `pii`, only that group is the finding; the rest of the match is context. Otherwise the whole match is the finding.
-- **Validators** are named, built-in checks implemented in each language with shared test vectors: initially `email`, `ipv4`, `ipv6`. A pattern with an unknown validator fails catalog load.
+- **Validators** are named, built-in checks implemented in each language with shared test vectors: initially `email`, `ipv4`, `ipv6`. A validator receives the text and the match span and returns the end of the accepted value, or nothing. It checks the value and its boundaries: for example, `Chrome/129.0.0.0` is a version string, not an IPv4 address. Only `ipv6` returns a shorter span: it drops a trailing `:port`, which AWS load balancer logs append to IPv6 addresses without brackets. A pattern with an unknown validator fails catalog load.
 - **Examples** are test vectors. Both implementations run every example on load in test builds and in train mode. Examples must be synthetic.
+- **Allowlist.** The optional `allow` object lists values that are kept on purpose: `values` (exact strings), `patterns` (portable regexes), and `networks` (IP networks in CIDR form). A finding is dropped when it lies inside an occurrence of an allowed value or an allowed pattern match in the same layer, or when it is an IP address inside an allowed network. The default catalog allows only the loopback, unspecified, and link-local networks (including the cloud metadata address `169.254.169.254`); operator addresses and private networks belong in a deployment's own catalog. Train mode excludes allowlisted text when it checks that an amendment matches residual PII, and shows the allowlist to the LLM.
 - **Provenance** records `source` (`human` or `llm`), creation date, and for LLM amendments the training run ID, the LLM model ID, and the rationale.
 - **Deterministic output.** Train mode writes patterns sorted by `id`, with stable key order and two-space indentation, so catalog diffs are reviewable.
 
@@ -298,10 +300,10 @@ The detector, decoder, and encoder are implemented per language. Their behavior 
 
 | Codec | Kind / mapping | Detection | Style captured |
 | - | - | - | - |
-| `json` | container | Top-level format, or a nested region that parses completely as a JSON object or array | Indentation is not reformatted: edits are applied to string literals in place |
-| `yaml` | container | Top-level format only | Scalar style (plain, quoted, literal, folded), indentation, chomping |
+| `json` | container | Top-level format, or a `{...}` object in text that parses completely as JSON. Yields one `json_string` node per string literal | Indentation is not reformatted: edits are applied to string literals in place |
+| `yaml` | container | Top-level format only. Yields one `yaml_scalar` node per string scalar | Scalar style (plain, quoted, literal), indentation. A plain scalar that a replacement would make invalid or change in type is rewritten in single quotes. Folded and multi-line flow scalars are scan-only |
 | `sql` | container | Top-level format only, named dialect | Quote character and escape convention per literal |
-| `json_string` | transform / segment | Inside JSON string literals, and `\"...\"` sequences in text | Which characters were `\uXXXX`-escaped; hex case |
+| `json_string` | transform / segment | String literals of a detected JSON value | Which characters were escaped and how (`\uXXXX`, `\/`) |
 | `html_entities` | transform / segment | `&name;`, `&#NNN;`, `&#xHH;` sequences | Named, decimal, or hexadecimal form per character; hex case |
 | `url` | transform / segment | At least one `%HH` sequence, and decoding changes the text | `+` or `%20` for space; hex case; which characters were encoded |
 | `base64` | transform / block | Base64 alphabet run of at least 16 characters (24 if not padded) that decodes to strict UTF-8 with at least 95% printable characters | Standard or URL-safe alphabet; padding; line width; line ending; indentation is owned by the parent container |
@@ -342,7 +344,7 @@ Default to consistent replacements for the same category and exact decoded value
 
 Allow a locale hint for synthetic names and addresses. Report unsupported locales instead of implying locale fidelity. Preserve syntactic and configured field constraints, not necessarily the original length. A replacement must pass the category validator.
 
-Keep the replacement mapping in memory only. Do not log or persist it by default. Support a deterministic seed for reproducible tests.
+Keep the replacement mapping in memory only. Do not log or persist it by default. Replacements come from per-category counters, so a run is deterministic for a given input and needs no seed.
 
 ## Python and Rust implementations
 
@@ -383,7 +385,7 @@ cat app.log | nonnymizer mask --catalog patterns.json > masked.log
 nonnymizer mask input.sql --format sql --sql-dialect DIALECT --catalog patterns.json --output masked.sql
 ```
 
-Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--replace`, `--locale`, `--seed`, `--partial`, `--config`. Train options: `--out`, `--in-place`, `--max-rounds`, `--max-llm-attempts`, `--allow-remote`. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
+Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. Mask options: `--replace`, `--locale`, `--partial`. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonnymizer check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
 
 Exit codes: 0 for completed processing, 1 for invalid input or processing failure, 2 for unresolved findings or incomplete coverage. Detect does not fail merely because PII was found. Train returns 2 if unresolved windows remain.
 

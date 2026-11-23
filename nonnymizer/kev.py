@@ -37,8 +37,15 @@ class KevClient:
                     raise KevError(f"S1 server unreachable at {self.url}: {type(e).__name__}") from None
             except (ValueError, KeyError):
                 raise KevError("S1 response is not a System One answer object") from None
-        for qid, q in questions.items():
-            a = answers.get(qid)
-            if q["type"] == "noul" and not (isinstance(a, dict) and isinstance(a.get("noul"), (int, float)) and 0 <= a["noul"] <= 1):
-                raise KevError(f"S1 answer for question {qid!r} is missing or invalid")
-        return answers
+        return check_answers(questions, answers)
+
+
+def check_answers(questions, answers):
+    """Validate a System One answer object against the questions asked."""
+    if not isinstance(answers, dict):
+        raise KevError("S1 response is not a System One answer object")
+    for qid, q in questions.items():
+        a = answers.get(qid)
+        if q["type"] == "noul" and not (isinstance(a, dict) and isinstance(a.get("noul"), (int, float)) and 0 <= a["noul"] <= 1):
+            raise KevError(f"S1 answer for question {qid!r} is missing or invalid")
+    return answers

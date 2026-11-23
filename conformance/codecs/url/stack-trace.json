@@ -1,0 +1,28 @@
+{
+  "format": "text",
+  "input": "Exception in thread main\n  at Handler.run(Handler.java:42)\n  request: GET /login?next=%2Fhome&user=alice%40example.com HTTP/1.1\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        99,
+        118
+      ],
+      "path": [
+        {
+          "codec": "url",
+          "range": [
+            74,
+            118
+          ]
+        }
+      ],
+      "span": [
+        23,
+        40
+      ]
+    }
+  ],
+  "masked": "Exception in thread main\n  at Handler.run(Handler.java:42)\n  request: GET /login?next=%2Fhome&user=%5BPII_EMAIL%5D HTTP/1.1\n"
+}

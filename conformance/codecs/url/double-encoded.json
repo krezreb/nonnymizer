@@ -1,0 +1,35 @@
+{
+  "format": "text",
+  "input": "redirect=https%3A%2F%2Fx.example%2F%3Fu%3Dbob%2540example.org\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 2,
+      "source": [
+        42,
+        61
+      ],
+      "path": [
+        {
+          "codec": "url",
+          "range": [
+            0,
+            61
+          ]
+        },
+        {
+          "codec": "url",
+          "range": [
+            0,
+            47
+          ]
+        }
+      ],
+      "span": [
+        30,
+        45
+      ]
+    }
+  ],
+  "masked": "redirect=https%3A%2F%2Fx.example%2F%3Fu%3D%255BPII_EMAIL%255D\n"
+}

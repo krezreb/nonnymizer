@@ -1,0 +1,73 @@
+{
+  "format": "json",
+  "input": "{\"user\": {\"email\": \"ana@example.org\", \"id\": 7}, \"ips\": [\"10.0.0.1\", \"2001:db8::5\"]}\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        20,
+        35
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            20,
+            35
+          ],
+          "at": "/user/email"
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    },
+    {
+      "category": "ipv4",
+      "level": 1,
+      "source": [
+        57,
+        65
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            57,
+            65
+          ],
+          "at": "/ips/0"
+        }
+      ],
+      "span": [
+        0,
+        8
+      ]
+    },
+    {
+      "category": "ipv6",
+      "level": 1,
+      "source": [
+        69,
+        80
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            69,
+            80
+          ],
+          "at": "/ips/1"
+        }
+      ],
+      "span": [
+        0,
+        11
+      ]
+    }
+  ],
+  "masked": "{\"user\": {\"email\": \"[PII_EMAIL]\", \"id\": 7}, \"ips\": [\"[PII_IPV4]\", \"[PII_IPV6]\"]}\n"
+}

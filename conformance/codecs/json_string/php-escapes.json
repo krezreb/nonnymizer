@@ -1,0 +1,29 @@
+{
+  "format": "text",
+  "input": "Error: {\"file\":\"\\/var\\/www\\/a.php\",\"user\":\"dee\\u0040example.com\"}\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        43,
+        63
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            43,
+            63
+          ],
+          "at": "/user"
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    }
+  ],
+  "masked": "Error: {\"file\":\"\\/var\\/www\\/a.php\",\"user\":\"[PII_EMAIL]\"}\n"
+}

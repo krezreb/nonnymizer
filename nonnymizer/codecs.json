@@ -1,0 +1,11 @@
+{
+  "$comment": "Codec catalog shared by all implementations. Lower priority wins when detected regions overlap. opaque: the S1 model cannot read the content in the parent, so it gets its own S1 windows.",
+  "codecs": [
+    {"id": "yaml_scalar", "kind": "container", "mapping": "segment", "priority": 5, "opaque": false},
+    {"id": "json_string", "kind": "container", "mapping": "segment", "priority": 10, "opaque": false},
+    {"id": "base64", "kind": "transform", "mapping": "block", "priority": 20, "opaque": true,
+     "detect": {"min_length": 16, "min_length_unpadded": 24, "min_printable_ratio": 0.95}},
+    {"id": "url", "kind": "transform", "mapping": "segment", "priority": 30, "opaque": true},
+    {"id": "html_entities", "kind": "transform", "mapping": "segment", "priority": 40, "opaque": false}
+  ]
+}

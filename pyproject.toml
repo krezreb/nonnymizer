@@ -4,13 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nonnymizer"
-version = "0.1.0"
-description = "Detect PII in text and replace it with synthetic values, using an S1 model for names and addresses"
-requires-python = ">=3.10"
-dependencies = []
+version = "0.2.0"
+description = "Find PII inside nested encodings and mask it with synthetic values; an S1 model and an LLM grow the pattern catalog"
+requires-python = ">=3.11"
+dependencies = ["google-re2>=1.1", "pyyaml>=6"]
+
+[project.optional-dependencies]
+bedrock = ["anthropic[bedrock]>=2.13", "boto3"]
 
 [project.scripts]
 nonnymizer = "nonnymizer.cli:main"
 
 [tool.setuptools]
 packages = ["nonnymizer"]
+
+[tool.setuptools.package-data]
+nonnymizer = ["*.json"]

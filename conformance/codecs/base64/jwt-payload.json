@@ -1,0 +1,36 @@
+{
+  "format": "text",
+  "input": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjYXJvbEBleGFtcGxlLm5ldCJ9.c2ln\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 2,
+      "source": [
+        43,
+        79
+      ],
+      "path": [
+        {
+          "codec": "base64",
+          "range": [
+            43,
+            79
+          ]
+        },
+        {
+          "codec": "json_string",
+          "range": [
+            8,
+            25
+          ],
+          "at": "/sub"
+        }
+      ],
+      "span": [
+        0,
+        17
+      ]
+    }
+  ],
+  "masked": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJbUElJX0VNQUlMXSJ9.c2ln\n"
+}
