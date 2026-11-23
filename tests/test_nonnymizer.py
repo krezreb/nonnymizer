@@ -69,7 +69,7 @@ def test_allowlist():
     data["allow"].update(values=["ops@corp.example"], patterns=["203\\.0\\.113\\.\\d+"])
     e = Engine(Catalog(data))
     out, summary = e.mask_text("ops@corp.example bob@corp.example 203.0.113.9 198.51.100.9 127.0.0.1 ::1 169.254.169.254 10.0.0.1:80")
-    assert out == "ops@corp.example user1@example.com 203.0.113.9 192.0.2.1 127.0.0.1 ::1 169.254.169.254 192.0.2.2:80", out
+    assert out == "ops@corp.example user1@example.com 203.0.113.9 198.0.0.1 127.0.0.1 ::1 169.254.169.254 10.0.0.2:80", out
     data["allow"]["networks"] = ["not-a-net"]
     try:
         Catalog(data)
@@ -131,7 +131,7 @@ def test_json_keys_and_structure():
     assert out is None and summary["output"] == "stopped"
     assert any("mapping key" in r.get("reason", "") for r in recs)
     out, summary, _ = mask(src, "json", partial=True)
-    assert json.loads(out) == {"bob@example.org": {"ip": "192.0.2.1", "n": 3}, "list": ["x user1@example.com"]}
+    assert json.loads(out) == {"bob@example.org": {"ip": "10.0.0.2", "n": 3}, "list": ["x user1@example.com"]}
 
 
 def test_yaml_folded_and_multiline():
@@ -140,16 +140,16 @@ def test_yaml_folded_and_multiline():
     out, summary, _ = mask(src, "yaml")
     import yaml
     assert summary["status"] == "complete"
-    assert yaml.safe_load(out) == {"a": "Contact Ada at user1@example.com or 192.0.2.1\nnext user2@example.com",
+    assert yaml.safe_load(out) == {"a": "Contact Ada at user1@example.com or 10.0.0.2\nnext user2@example.com",
                                    "b": "plain multi line user3@example.com", "c": "quoted it's user4@example.com",
-                                   "d": ["x", "192.0.2.2"]}
-    assert out.startswith("a: >-\n  Contact Ada at\n  user1@example.com or\n  192.0.2.1\n\n  next user2@example.com\n")
+                                   "d": ["x", "10.0.0.3"]}
+    assert out.startswith("a: >-\n  Contact Ada at\n  user1@example.com or\n  10.0.0.2\n\n  next user2@example.com\n")
 
 
 def test_sql_dialects():
     mysql = ("-- dump by bob@example.org\n/* host 10.1.2.3 */ INSERT INTO `u` VALUES (1,'ann@example.com','O\\'Brien'),"
              "(2,'x@y.io;','{\\\"m\\\":\\\"z@q.co\\\"}');\nINSERT INTO `u` VALUES (3,'cara@example.net');\n")
-    want = ("-- dump by user1@example.com\n/* host 192.0.2.1 */ INSERT INTO `u` VALUES (1,'user2@example.com','O\\'Brien'),"
+    want = ("-- dump by user1@example.com\n/* host 10.0.0.1 */ INSERT INTO `u` VALUES (1,'user2@example.com','O\\'Brien'),"
             "(2,'user3@example.com;','{\\\"m\\\":\\\"user4@example.com\\\"}');\nINSERT INTO `u` VALUES (3,'user5@example.com');\n")
     for size in (16, 12288):
         out, summary, _ = mask(mysql, "sql", sql_dialect="mysql", chunk_size=size)
@@ -172,19 +172,51 @@ def test_jsonl():
     out, summary, recs = mask(src, "jsonl", chunk_size=8)
     assert out is None and [r["reason"] for r in recs if r["type"] == "unresolved"][0] == "line is not valid JSON"
     out, summary, _ = mask(src, "jsonl", chunk_size=8, partial=True)
-    assert out == '{"email": "user1@example.com", "n": 1}\nnot json c@d.co\n{"k": "192.0.2.1"}\n', out
+    assert out == '{"email": "user1@example.com", "n": 1}\nnot json c@d.co\n{"k": "10.0.0.2"}\n', out
 
 
 def test_mask_keys():
     out, summary, _ = mask('{"bob@example.org": {"ip": "10.0.0.1"}}', "json", mask_keys=True)
-    assert out == '{"user1@example.com": {"ip": "192.0.2.1"}}' and summary["status"] == "complete"
+    assert out == '{"user1@example.com": {"ip": "10.0.0.2"}}' and summary["status"] == "complete"
     out, _, _ = mask("bob@example.org: x\n", "yaml", mask_keys=True)
     assert out == "user1@example.com: x\n"
 
 
+def test_replacement_templates():
+    data = json.loads(Catalog.load().dumps())
+    data["patterns"].append({"id": "last_name.field", "category": "last_name", "regex": "surname=(?P<pii>\\p{Lu}\\p{Ll}+)",
+                             "examples": {"match": ["surname=Doe"], "no_match": ["surname=x"]}, "provenance": {"source": "human", "created": "2026-11-23"}})
+    data["replace"]["synthetic"].update(email="person{n}@{domain}", ipv6="{nhex}::1")
+    data["replace"]["placeholder"]["email"] = "__EMAIL_ADDRESS_{n}__"
+    e = Engine(Catalog(data))
+    src = "56.25.68.23 56.9.9.9 56.25.68.23 10.1.1.1 ann@corp.example bob@corp.example ann@corp.example cy@x.example surname=Lovelace"
+    out, _ = e.mask_text(src)
+    assert out == "56.0.0.1 56.0.0.2 56.0.0.1 10.0.0.1 person1@corp.example person2@corp.example person1@corp.example person1@x.example surname=Smith", out
+    out, _ = e.mask_text(src, replace="placeholder")
+    assert out == ("__IP4_ADDRESS__ __IP4_ADDRESS__ __IP4_ADDRESS__ __IP4_ADDRESS__ __EMAIL_ADDRESS_1__ __EMAIL_ADDRESS_2__ "
+                   "__EMAIL_ADDRESS_1__ __EMAIL_ADDRESS_3__ surname=__LAST_NAME__"), out
+    data["replace"]["synthetic"]["ipv4"] = "{doc}"
+    assert Engine(Catalog(data)).mask_text("ip 56.25.68.23")[0] == "ip 192.0.2.1"
+    data["replace"]["synthetic"]["ipv4"] = "{o1}.{o2}.{o3}.{host8}"
+    many = " ".join(f"9.9.9.{i}" for i in range(1, 256))
+    try:
+        Engine(Catalog(data)).mask_text(many)
+        raise AssertionError("host8 pool should run out")
+    except RuntimeError as err:
+        assert "pool exhausted" in str(err)
+    for bad, why in [({"ipv4": "{local}"}, "unknown variable {local}"), ({"nosuch": "x"}, "unknown category")]:
+        d = json.loads(json.dumps(data))
+        d["replace"]["synthetic"].update(bad)
+        try:
+            Catalog(d)
+            raise AssertionError(f"accepted {bad}")
+        except CatalogError as err:
+            assert why in str(err), err
+
+
 def test_placeholder_and_locale():
     out, _, _ = mask("ip 10.1.1.1", replace="placeholder")
-    assert out == "ip [PII_IPV4]"
+    assert out == "ip __IP4_ADDRESS__"
     e = Engine(config=Config(locale="xx"))
     assert e.replacer.warnings
 
@@ -286,7 +318,7 @@ def test_cli_mask_and_detect(tmp=None):
         src = Path(d, "in.log")
         src.write_text("user=a%40b.co ip 10.0.0.9\n")
         assert main(["mask", str(src), "--output", str(Path(d, "out.log")), "--report", str(Path(d, "r.jsonl"))]) == 0
-        assert Path(d, "out.log").read_text() == "user=user1%40example.com ip 192.0.2.1\n"
+        assert Path(d, "out.log").read_text() == "user=user1%40example.com ip 10.0.0.1\n"
         assert main(["detect", str(src), "--report", str(Path(d, "f.jsonl"))]) == 0
         lines = [json.loads(l) for l in Path(d, "f.jsonl").read_text().splitlines()]
         assert [l["type"] for l in lines] == ["finding", "finding", "summary"]

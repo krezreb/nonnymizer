@@ -13,6 +13,8 @@ DESCRIPTIONS = {
     "ipv4": "an IPv4 address",
     "ipv6": "an IPv6 address",
     "person_name": "a person's name",
+    "first_name": "a person's first name",
+    "last_name": "a person's last name",
     "postal_address": "a postal address",
 }
 _TARGET = {"person_name": "a person's full name", "postal_address": "a complete postal address"}

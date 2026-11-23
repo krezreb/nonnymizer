@@ -45,6 +45,6 @@
       ]
     }
   ],
-  "masked": "/* exported for [PII_EMAIL] */\nUPDATE accounts SET email = '[PII_EMAIL]' WHERE id = 7;\n",
+  "masked": "/* exported for __EMAIL_ADDRESS__ */\nUPDATE accounts SET email = '__EMAIL_ADDRESS__' WHERE id = 7;\n",
   "sql_dialect": "ansi"
 }

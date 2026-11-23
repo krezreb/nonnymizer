@@ -4,7 +4,7 @@ nonnymizer finds personal data (email addresses, IP addresses, person names, pos
 
 ```console
 $ echo 'GET /login?user=alice%40example.com from 198.51.100.7' | nonnymizer mask
-GET /login?user=user1%40example.com from 192.0.2.1
+GET /login?user=user1%40example.com from 198.0.0.1
 ```
 
 There are three modes:
@@ -68,10 +68,11 @@ cat app.log | nonnymizer mask > masked.log
 nonnymizer mask config.yaml --format yaml --output masked.yaml
 nonnymizer mask events.jsonl --format jsonl --mask-keys > masked.jsonl
 nonnymizer mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
-nonnymizer mask app.log --replace placeholder     # [PII_EMAIL] instead of synthetic values
+nonnymizer mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ... instead of synthetic values
 ```
 
-- Replacements are consistent within a run: the same value always gets the same replacement, across chunks and encoding layers. Synthetic values use reserved ranges and domains (`192.0.2.0/24`, `2001:db8::/32`, `example.com`).
+- Replacements are consistent within a run: the same value always gets the same replacement, across chunks and encoding layers.
+- Replacements come from templates in the catalog; see [Replacement templates](#replacement-templates). By default an IPv4 address keeps its first octet (`56.25.68.23` becomes `56.0.0.1`), emails become `userN@example.com`, IPv6 addresses use `2001:db8::/32`, and names and addresses come from the `--locale` lists.
 - Masking is strict. If a finding cannot be replaced safely (for example, it is inside a JSON key, or a replacement would break the encoding), output stops at that point and the exit code is 2. `--partial` writes the output anyway and reports what was left.
 - `--output` is written atomically and is never written if processing stops. The input file is never overwritten.
 - Mask mode never uses a model or the network.
@@ -153,6 +154,56 @@ Useful options: `--chunk-size` (default `12k`), `--max-region` (how far a chunk 
 | 0 | Complete. |
 | 1 | Invalid input, configuration, or catalog, or a processing failure. |
 | 2 | Unresolved findings or incomplete coverage (mask output stopped, unless `--partial`). Detect does not fail just because PII was found. |
+
+### Replacement templates
+
+Each category has a synthetic template and a placeholder template in the catalog's `replace` block. Copy `nonnymizer/patterns.json`, edit the block, and pass `--catalog`:
+
+```json
+"replace": {
+  "synthetic": {
+    "email": "user{n}@example.com",
+    "ipv4": "{o1}.{host24}",
+    "ipv6": "2001:db8::{nhex}",
+    "person_name": "{full}",
+    "first_name": "{first}",
+    "last_name": "{last}",
+    "postal_address": "{address}"
+  },
+  "placeholder": {
+    "email": "__EMAIL_ADDRESS__",
+    "ipv4": "__IP4_ADDRESS__",
+    "ipv6": "__IP6_ADDRESS__",
+    "person_name": "__FULL_NAME__",
+    "first_name": "__FIRST_NAME__",
+    "last_name": "__LAST_NAME__",
+    "postal_address": "__MAILING_ADDRESS__"
+  }
+}
+```
+
+| Variable | Categories | Value |
+| - | - | - |
+| `{n}` | all, including placeholders | 1, 2, 3, ... for each distinct original value |
+| `{local}`, `{domain}` | `email` | Parts of the original address |
+| `{o1}` … `{o4}` | `ipv4` | Octets of the original address |
+| `{host8}`, `{host16}`, `{host24}` | `ipv4` | The counter as the last 1, 2, or 3 octets: `1`, `0.1`, `0.0.1`, ... |
+| `{doc}` | `ipv4` | Documentation ranges: `192.0.2.1`, `192.0.2.2`, ... (non-routable) |
+| `{nhex}` | `ipv6` | The counter in hexadecimal |
+| `{full}`, `{first}`, `{last}` | `person_name`, `first_name`, `last_name` | Synthetic names from the `--locale` lists |
+| `{address}`, `{number}`, `{street}`, `{city}` | `postal_address` | Synthetic address parts from the `--locale` lists |
+
+Examples:
+
+| Template | Result |
+| - | - |
+| `"ipv4": "{o1}.{host24}"` (default) | `56.25.68.23` → `56.0.0.1`; next `56.x.x.x` → `56.0.0.2`; `10.1.1.1` → `10.0.0.1` |
+| `"ipv4": "{o1}.{o2}.{o3}.{host8}"` | Keeps the /24: `56.25.68.23` → `56.25.68.1` (at most 254 addresses per /24) |
+| `"ipv4": "{doc}"` | Non-routable: `192.0.2.1`, `192.0.2.2`, ... |
+| `"email": "person{n}@{domain}"` | Keeps the domain: `ann@corp.example` → `person1@corp.example` |
+| `"email": "__EMAIL_ADDRESS_{n}__"` (placeholder) | Numbered placeholders that keep repeated values linked |
+
+Variables taken from the original (`{local}`, `{domain}`, `{o1}`–`{o4}`) get their own counter, so each domain or network starts at 1. A synthetic value is never reused for another original and never equals a value seen in the input. `{host8}` and `{host16}` can run out; processing then stops with an error. Patterns report full names as `person_name`; patterns that know they found only a first or last name (for example a `last_name=` field) use the `first_name` or `last_name` category.
 
 ### Pattern catalog and allowlist
 

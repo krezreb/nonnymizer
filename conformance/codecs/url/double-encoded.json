@@ -31,5 +31,5 @@
       ]
     }
   ],
-  "masked": "redirect=https%3A%2F%2Fx.example%2F%3Fu%3D%255BPII_EMAIL%255D\n"
+  "masked": "redirect=https%3A%2F%2Fx.example%2F%3Fu%3D__EMAIL_ADDRESS__\n"
 }

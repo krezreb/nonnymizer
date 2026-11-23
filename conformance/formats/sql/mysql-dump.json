@@ -95,6 +95,6 @@
       ]
     }
   ],
-  "masked": "-- Host: db.internal    Database: app\nINSERT INTO `users` VALUES (1,'[PII_EMAIL]','O\\'Brien','[PII_IPV4]'),(2,'[PII_EMAIL]','{\\\"ip\\\":\\\"[PII_IPV4]\\\"}','x');\n",
+  "masked": "-- Host: db.internal    Database: app\nINSERT INTO `users` VALUES (1,'__EMAIL_ADDRESS__','O\\'Brien','__IP4_ADDRESS__'),(2,'__EMAIL_ADDRESS__','{\\\"ip\\\":\\\"__IP4_ADDRESS__\\\"}','x');\n",
   "sql_dialect": "mysql"
 }

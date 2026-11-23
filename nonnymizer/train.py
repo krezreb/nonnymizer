@@ -158,7 +158,7 @@ class Trainer:
         self.masker = Engine(self.catalog, config=replace(self.config, partial=True))
 
     def _mask(self, text):
-        out, _ = self.masker.mask_text(text, replace="placeholder")
+        out, _ = self.masker.mask_text(text, replace="internal")
         return out
 
     def _positive(self, probs):

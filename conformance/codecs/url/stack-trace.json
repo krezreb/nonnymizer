@@ -24,5 +24,5 @@
       ]
     }
   ],
-  "masked": "Exception in thread main\n  at Handler.run(Handler.java:42)\n  request: GET /login?next=%2Fhome&user=%5BPII_EMAIL%5D HTTP/1.1\n"
+  "masked": "Exception in thread main\n  at Handler.run(Handler.java:42)\n  request: GET /login?next=%2Fhome&user=__EMAIL_ADDRESS__ HTTP/1.1\n"
 }

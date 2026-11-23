@@ -93,12 +93,40 @@ def check_schema(value, schema, root=SCHEMA, path="$"):
     if isinstance(value, dict):
         props = schema.get("properties", {})
         errs += [f"{path}: missing {k}" for k in schema.get("required", []) if k not in value]
-        if schema.get("additionalProperties") is False:
+        extra = schema.get("additionalProperties")
+        if extra is False:
             errs += [f"{path}: unknown key {k}" for k in value if k not in props]
+        elif isinstance(extra, dict):
+            for k, v in value.items():
+                if k not in props:
+                    errs += check_schema(v, extra, root, f"{path}.{k}")
         for k, v in value.items():
             if k in props:
                 errs += check_schema(v, props[k], root, f"{path}.{k}")
     return errs
+
+
+# --- replacement templates ---
+
+TEMPLATE_VAR = re.compile(r"\{([a-z0-9_]+)\}")
+# variables a synthetic template may use, per category; every category also has {n} (1, 2, 3, ...)
+SYNTHETIC_VARS = {
+    "email": {"local", "domain"},
+    "ipv4": {"o1", "o2", "o3", "o4", "host8", "host16", "host24", "doc"},
+    "ipv6": {"nhex"},
+    "person_name": {"full", "first", "last"},
+    "first_name": {"first"},
+    "last_name": {"last"},
+    "postal_address": {"address", "number", "street", "city"},
+}
+# variables taken from the original value; a template's counter runs separately for each combination of them
+ORIGINAL_VARS = {"local", "domain", "o1", "o2", "o3", "o4"}
+
+
+def template_errors(kind, category, template):
+    allowed = {"n"} | (SYNTHETIC_VARS.get(category, set()) if kind == "synthetic" else set())
+    return [f"replace.{kind}.{category}: unknown variable {{{v}}} (allowed: {', '.join(sorted(allowed))})"
+            for v in TEMPLATE_VAR.findall(template) if v not in allowed]
 
 
 # --- catalog ---
@@ -162,6 +190,14 @@ class Catalog:
         self.data = data
         self.patterns = []
         ids = set()
+        self.templates = {kind: dict(data.get("replace", {}).get(kind, {})) for kind in ("synthetic", "placeholder")}
+        for kind, tmap in self.templates.items():
+            for cat, tpl in tmap.items():
+                if cat not in data["categories"]:
+                    raise CatalogError(f"replace.{kind}: unknown category {cat!r}")
+                errs = template_errors(kind, cat, tpl)
+                if errs:
+                    raise CatalogError(errs[0])
         allow = data.get("allow", {})
         self.allow_values = allow.get("values", [])
         self.allow_patterns = []

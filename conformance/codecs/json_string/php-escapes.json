@@ -25,5 +25,5 @@
       ]
     }
   ],
-  "masked": "Error: {\"file\":\"\\/var\\/www\\/a.php\",\"user\":\"[PII_EMAIL]\"}\n"
+  "masked": "Error: {\"file\":\"\\/var\\/www\\/a.php\",\"user\":\"__EMAIL_ADDRESS__\"}\n"
 }

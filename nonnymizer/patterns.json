@@ -5,6 +5,8 @@
     "ipv4",
     "ipv6",
     "person_name",
+    "first_name",
+    "last_name",
     "postal_address"
   ],
   "patterns": [
@@ -96,5 +98,25 @@
       "::1/128",
       "fe80::/10"
     ]
+  },
+  "replace": {
+    "synthetic": {
+      "email": "user{n}@example.com",
+      "ipv4": "{o1}.{host24}",
+      "ipv6": "2001:db8::{nhex}",
+      "person_name": "{full}",
+      "first_name": "{first}",
+      "last_name": "{last}",
+      "postal_address": "{address}"
+    },
+    "placeholder": {
+      "email": "__EMAIL_ADDRESS__",
+      "ipv4": "__IP4_ADDRESS__",
+      "ipv6": "__IP6_ADDRESS__",
+      "person_name": "__FULL_NAME__",
+      "first_name": "__FIRST_NAME__",
+      "last_name": "__LAST_NAME__",
+      "postal_address": "__MAILING_ADDRESS__"
+    }
   }
 }

@@ -76,5 +76,5 @@
       ]
     }
   ],
-  "masked": "{\"event\": \"login\", \"ip\": \"[PII_IPV4]\", \"user\": \"[PII_EMAIL]\"}\n{\"event\": \"logout\", \"detail\": \"[PII_EMAIL]\"}\n"
+  "masked": "{\"event\": \"login\", \"ip\": \"__IP4_ADDRESS__\", \"user\": \"__EMAIL_ADDRESS__\"}\n{\"event\": \"logout\", \"detail\": \"__EMAIL_ADDRESS__\"}\n"
 }

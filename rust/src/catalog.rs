@@ -292,10 +292,18 @@ pub fn check_schema(value: &Value, schema: &Value, root: &Value, path: &str) -> 
                 errs.push(format!("{path}: missing {k}"));
             }
         }
-        if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
-            for k in o.keys().filter(|k| !props.contains_key(*k)) {
-                errs.push(format!("{path}: unknown key {k}"));
+        match schema.get("additionalProperties") {
+            Some(Value::Bool(false)) => {
+                for k in o.keys().filter(|k| !props.contains_key(*k)) {
+                    errs.push(format!("{path}: unknown key {k}"));
+                }
             }
+            Some(extra @ Value::Object(_)) => {
+                for (k, v) in o.iter().filter(|(k, _)| !props.contains_key(*k)) {
+                    errs.extend(check_schema(v, extra, root, &format!("{path}.{k}")));
+                }
+            }
+            _ => {}
         }
         for (k, v) in o {
             if let Some(ps) = props.get(k) {
@@ -338,7 +346,33 @@ impl Network {
     }
 }
 
+/// Variables a synthetic template may use, per category; every category also has {n}. Same table as catalog.py.
+pub fn synthetic_vars(category: &str) -> &'static [&'static str] {
+    match category {
+        "email" => &["local", "domain"],
+        "ipv4" => &["o1", "o2", "o3", "o4", "host8", "host16", "host24", "doc"],
+        "ipv6" => &["nhex"],
+        "person_name" => &["full", "first", "last"],
+        "first_name" => &["first"],
+        "last_name" => &["last"],
+        "postal_address" => &["address", "number", "street", "city"],
+        _ => &[],
+    }
+}
+
+pub fn template_vars(template: &str) -> Vec<&str> {
+    static R: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    R.get_or_init(|| Regex::new(r"\{([a-z0-9_]+)\}").unwrap()).captures_iter(template).map(|c| c.get(1).unwrap().as_str()).collect()
+}
+
+#[derive(Default, Clone)]
+pub struct Templates {
+    pub synthetic: std::collections::HashMap<String, String>,
+    pub placeholder: std::collections::HashMap<String, String>,
+}
+
 pub struct Catalog {
+    pub templates: Templates,
     pub categories: Vec<String>,
     pub patterns: Vec<Pattern>,
     negative_corpus: Vec<String>,
@@ -368,6 +402,23 @@ impl Catalog {
             }
             patterns.push(p);
         }
+        let mut templates = Templates::default();
+        for kind in ["synthetic", "placeholder"] {
+            for (cat, tpl) in data["replace"][kind].as_object().into_iter().flatten() {
+                if !categories.contains(cat) {
+                    return Err(format!("replace.{kind}: unknown category {cat:?}"));
+                }
+                let tpl = tpl.as_str().unwrap_or("").to_string();
+                let allowed: Vec<&str> = if kind == "synthetic" { synthetic_vars(cat).to_vec() } else { vec![] };
+                if let Some(v) = template_vars(&tpl).into_iter().find(|v| *v != "n" && !allowed.contains(v)) {
+                    let mut all: Vec<&str> = allowed.clone();
+                    all.push("n");
+                    all.sort();
+                    return Err(format!("replace.{kind}.{cat}: unknown variable {{{v}}} (allowed: {})", all.join(", ")));
+                }
+                if kind == "synthetic" { templates.synthetic.insert(cat.clone(), tpl); } else { templates.placeholder.insert(cat.clone(), tpl); }
+            }
+        }
         let allow = &data["allow"];
         let allow_patterns = strs(&allow["patterns"])
             .iter()
@@ -375,6 +426,7 @@ impl Catalog {
             .collect::<Result<Vec<_>, _>>()?;
         let allow_networks = strs(&allow["networks"]).iter().map(|n| Network::parse(n).map_err(|e| format!("allow network: {e}"))).collect::<Result<Vec<_>, _>>()?;
         Ok(Catalog {
+            templates,
             categories,
             patterns,
             negative_corpus: strs(&data["negative_corpus"]),

@@ -69,5 +69,5 @@
       ]
     }
   ],
-  "masked": "owner: '[PII_EMAIL]'\nquoted: \"ip [PII_IPV4]\"\nsingle: 'it''s [PII_IPV4]'\n"
+  "masked": "owner: __EMAIL_ADDRESS__\nquoted: \"ip __IP4_ADDRESS__\"\nsingle: 'it''s __IP4_ADDRESS__'\n"
 }

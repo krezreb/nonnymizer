@@ -60,6 +60,26 @@
           }
         }
       }
+    },
+    "replace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "synthetic": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "placeholder": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   },
   "$defs": {

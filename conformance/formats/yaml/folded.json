@@ -69,5 +69,5 @@
       ]
     }
   ],
-  "masked": "note: >\n  Call Ana at\n  [PII_EMAIL]\n\n  later\nlist: ['[PII_IPV4]', 'x [PII_IPV4]']\n"
+  "masked": "note: >\n  Call Ana at\n  __EMAIL_ADDRESS__\n\n  later\nlist: [__IP4_ADDRESS__, 'x __IP4_ADDRESS__']\n"
 }

@@ -61,3 +61,31 @@ fn ascii_classes() {
     let rx = nonnymizer::catalog::portable(r"\w+").unwrap();
     assert_eq!(rx.find("Ünïcode").unwrap().as_str(), "n");
 }
+
+fn mask_with(catalog: &str, text: &str, placeholder: bool) -> Result<String, String> {
+    let cfg = Config { placeholder, ..Config::default() };
+    let mut out = vec![];
+    Engine::new(Catalog::from_str(catalog)?, cfg).mask(text.as_bytes(), &mut out, format_codec("text").unwrap(), false)?;
+    Ok(String::from_utf8(out).unwrap())
+}
+
+/// Same cases as test_replacement_templates in tests/test_nonnymizer.py.
+#[test]
+fn replacement_templates() {
+    let mut data: Value = serde_json::from_str(nonnymizer::catalog::DEFAULT_CATALOG).unwrap();
+    data["patterns"].as_array_mut().unwrap().push(serde_json::json!({"id": "last_name.field", "category": "last_name", "regex": "surname=(?P<pii>\\p{Lu}\\p{Ll}+)",
+        "examples": {"match": ["surname=Doe"], "no_match": ["surname=x"]}, "provenance": {"source": "human", "created": "2026-11-23"}}));
+    data["replace"]["synthetic"]["email"] = "person{n}@{domain}".into();
+    data["replace"]["synthetic"]["ipv6"] = "{nhex}::1".into();
+    data["replace"]["placeholder"]["email"] = "__EMAIL_ADDRESS_{n}__".into();
+    let src = "56.25.68.23 56.9.9.9 56.25.68.23 10.1.1.1 ann@corp.example bob@corp.example ann@corp.example cy@x.example surname=Lovelace";
+    assert_eq!(mask_with(&data.to_string(), src, false).unwrap(), "56.0.0.1 56.0.0.2 56.0.0.1 10.0.0.1 person1@corp.example person2@corp.example person1@corp.example person1@x.example surname=Smith");
+    assert_eq!(mask_with(&data.to_string(), src, true).unwrap(), "__IP4_ADDRESS__ __IP4_ADDRESS__ __IP4_ADDRESS__ __IP4_ADDRESS__ __EMAIL_ADDRESS_1__ __EMAIL_ADDRESS_2__ __EMAIL_ADDRESS_1__ __EMAIL_ADDRESS_3__ surname=__LAST_NAME__");
+    data["replace"]["synthetic"]["ipv4"] = "{doc}".into();
+    assert_eq!(mask_with(&data.to_string(), "ip 56.25.68.23", false).unwrap(), "ip 192.0.2.1");
+    data["replace"]["synthetic"]["ipv4"] = "{o1}.{o2}.{o3}.{host8}".into();
+    let many: Vec<String> = (1..256).map(|i| format!("9.9.9.{i}")).collect();
+    assert!(mask_with(&data.to_string(), &many.join(" "), false).unwrap_err().contains("pool exhausted"));
+    data["replace"]["synthetic"]["ipv4"] = "{local}".into();
+    assert!(Catalog::from_str(&data.to_string()).err().unwrap().contains("unknown variable {local}"));
+}

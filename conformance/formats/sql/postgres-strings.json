@@ -66,6 +66,6 @@
       ]
     }
   ],
-  "masked": "INSERT INTO t VALUES ('it''s [PII_EMAIL]', E'line\\n[PII_EMAIL]', $q$ [PII_EMAIL] $q$);\n",
+  "masked": "INSERT INTO t VALUES ('it''s __EMAIL_ADDRESS__', E'line\\n__EMAIL_ADDRESS__', $q$ __EMAIL_ADDRESS__ $q$);\n",
   "sql_dialect": "postgres"
 }

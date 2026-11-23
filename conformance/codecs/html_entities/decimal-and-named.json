@@ -45,5 +45,5 @@
       ]
     }
   ],
-  "masked": "<td>[PII_EMAIL]</td><td>[PII_EMAIL]</td>\n"
+  "masked": "<td>__EMAIL_ADDRESS__</td><td>__EMAIL_ADDRESS__</td>\n"
 }

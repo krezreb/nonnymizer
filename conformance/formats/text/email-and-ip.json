@@ -29,5 +29,5 @@
       ]
     }
   ],
-  "masked": "Contact [PII_EMAIL] about the service at [PII_IPV4].\n"
+  "masked": "Contact __EMAIL_ADDRESS__ about the service at __IP4_ADDRESS__.\n"
 }

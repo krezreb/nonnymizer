@@ -69,5 +69,5 @@
       ]
     }
   ],
-  "masked": "{\"user\": {\"email\": \"[PII_EMAIL]\", \"id\": 7}, \"ips\": [\"[PII_IPV4]\", \"[PII_IPV6]\"]}\n"
+  "masked": "{\"user\": {\"email\": \"__EMAIL_ADDRESS__\", \"id\": 7}, \"ips\": [\"__IP4_ADDRESS__\", \"__IP6_ADDRESS__\"]}\n"
 }

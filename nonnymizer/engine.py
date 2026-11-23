@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import yaml
 
 from . import s1 as s1mod
-from .catalog import Catalog
+from .catalog import TEMPLATE_VAR, Catalog
 from .kev import KevError
 from .layers import DEFS, SQL_DIALECTS, EncodeError, build, encode_block, encode_piece, encode_yaml_plain, sql_skeleton
 
@@ -101,36 +101,70 @@ _IPV4_POOLS = ((int(ipaddress.IPv4Address("198.18.0.1")), (1 << 17) - 2), (int(i
 
 
 class Replacer:
-    """Consistent synthetic values per (category, exact value) within one run. Mapping stays in memory."""
+    """Consistent replacements per (mode, category, exact value) within one run, rendered from the catalog's templates.
+    The mapping stays in memory. Synthetic values never repeat for different originals and avoid values seen in
+    the input; placeholders repeat unless their template numbers them with {n}."""
 
-    def __init__(self, locale):
+    def __init__(self, locale, templates=None):
         self.warnings = []
         if locale not in LOCALES:
             self.warnings.append(f"locale {locale!r} not supported; names and addresses use 'en' (supported: {', '.join(LOCALES)})")
             locale = "en"
         self.firsts, self.lasts, self.addr_fmt, self.streets, self.cities = LOCALES[locale]
+        self.templates = templates or {"synthetic": {}, "placeholder": {}}
         self.mapping, self.used, self.avoid, self.counts = {}, set(), set(), Counter()
 
-    def __call__(self, category, value):
-        key = (category, value)
-        if key not in self.mapping:
-            pool = (category, category == NAME and len(value.split()) == 1)  # single names count separately
+    def __call__(self, category, value, mode="synthetic"):
+        key = (mode, category, value)
+        if key in self.mapping:
+            return self.mapping[key]
+        if mode == "placeholder":
+            tpl = self.templates["placeholder"].get(category) or f"__{category.upper()}__"
+            if "{n}" not in tpl:
+                return tpl
+            pool = ("placeholder", category, tpl)
+            self.counts[pool] += 1
+            new = tpl.replace("{n}", str(self.counts[pool]))
+        else:
+            tpl = self.templates["synthetic"].get(category)
+            if tpl is None:
+                return self.templates["placeholder"].get(category) or f"__{category.upper()}__"
+            orig = self._original(category, value)
+            tpl = TEMPLATE_VAR.sub(lambda m: orig.get(m.group(1), m.group(0)), tpl)
+            # single-token names count separately (the {full} generator shortens them)
+            pool = ("synthetic", category, tpl, category == NAME and len(value.split()) == 1)
             for _ in range(10_000):
                 i = self.counts[pool]
                 self.counts[pool] += 1
-                new = self._make(category, i, value)
+                new = TEMPLATE_VAR.sub(lambda m: self._var(m.group(1), i, value, category), tpl)
                 if new not in self.used and new not in self.avoid:
                     break
             else:
                 raise RuntimeError(f"synthetic {category} pool exhausted")
             self.used.add(new)
-            self.mapping[key] = new
-        return self.mapping[key]
+        self.mapping[key] = new
+        return new
 
-    def _make(self, category, i, value):
+    @staticmethod
+    def _original(category, value):
         if category == EMAIL:
-            return f"user{i + 1}@example.com"
+            local, _, domain = value.rpartition("@")
+            return {"local": local, "domain": domain}
         if category == IPV4:
+            parts = value.split(".")
+            return {f"o{k + 1}": p for k, p in enumerate(parts[:4])}
+        return {}
+
+    def _var(self, name, i, value, category):
+        v = i + 1
+        if name == "n":
+            return str(v)
+        if name in ("host8", "host16", "host24"):
+            bits = int(name[4:])
+            if v >= (1 << bits) - 1:
+                raise RuntimeError(f"synthetic {category} pool exhausted")
+            return ".".join(str((v >> sh) & 255) for sh in range(bits - 8, -1, -8))
+        if name == "doc":
             if i < 254 * len(_TEST_NETS):
                 return f"{_TEST_NETS[i // 254]}.{i % 254 + 1}"
             i -= 254 * len(_TEST_NETS)
@@ -139,24 +173,33 @@ class Replacer:
                     return str(ipaddress.IPv4Address(base + i))
                 i -= size
             raise RuntimeError("synthetic ipv4 pool exhausted")
-        if category == IPV6:
-            return f"2001:db8::{i + 1:x}"
-        if category == NAME:
-            nf, nl = len(self.firsts), len(self.lasts)
+        if name == "nhex":
+            return f"{v:x}"
+        nf, nl = len(self.firsts), len(self.lasts)
+        if name == "first":
+            return self._single(self.firsts, i)
+        if name == "last":
+            return self._single(self.lasts, i)
+        if name == "full":
             first, last = self.firsts[i % nf], self.lasts[(i // nf) % nl]
             # ponytail: after the plain and middle-initial combinations, names get a number; grow the lists for realism
             if len(value.split()) == 1:
-                return first if i < nf else f"{first}-{self.firsts[(i // nf) % nf]}" if i < nf * nf else f"{first}{i}"
+                return self._single(self.firsts, i)
             if i < nf * nl:
                 return f"{first} {last}"
             if i < nf * nl * 26:
                 return f"{first} {chr(65 + (i // (nf * nl)) % 26)}. {last}"
             return f"{first} {last} {i}"
-        if category == ADDRESS:
-            n = len(self.streets) * len(self.cities)
-            return self.addr_fmt.format(n=i // n + 1, street=self.streets[i % len(self.streets)],
-                                        city=self.cities[(i // len(self.streets)) % len(self.cities)])
-        return placeholder(category)  # categories without a generator
+        ns, nc = len(self.streets), len(self.cities)
+        number, street, city = i // (ns * nc) + 1, self.streets[i % ns], self.cities[(i // ns) % nc]
+        if name == "address":
+            return self.addr_fmt.format(n=number, street=street, city=city)
+        return {"number": str(number), "street": street, "city": city}[name]
+
+    @staticmethod
+    def _single(names, i):
+        n = len(names)
+        return names[i % n] if i < n else f"{names[i % n]}-{names[(i // n) % n]}" if i < n * n else f"{names[i % n]}{i}"
 
 
 # --- helpers ---
@@ -286,7 +329,7 @@ class Engine:
         self.catalog = catalog or Catalog.load()
         self.s1 = s1  # anything with ask(state, questions): KevClient, BedrockS1; None = patterns only
         self.config = config or Config()
-        self.replacer = Replacer(self.config.locale)
+        self.replacer = Replacer(self.config.locale, self.catalog.templates)
 
     # --- scanning ---
 
@@ -434,9 +477,10 @@ class Engine:
     # --- rendering ---
 
     def _repl(self, mode):
-        if mode == "placeholder":
+        """synthetic and placeholder render the catalog's templates; internal is the fixed [PII_X] marker S1 checks use."""
+        if mode == "internal":
             return lambda f: placeholder(f.category)
-        return lambda f: self.replacer(f.category, f.text)
+        return lambda f: self.replacer(f.category, f.text, mode)
 
     @staticmethod
     def _check_encodable(f, repl):

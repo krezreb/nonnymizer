@@ -1,7 +1,7 @@
 //! Engine: chunked reading with read-ahead, scanning every layer, resolving findings, detect and mask.
 //! Mirrors nonnymizer/engine.py so both implementations produce the same findings and output.
 
-use crate::catalog::Catalog;
+use crate::catalog::{Catalog, Templates};
 use crate::layers::{build, encode_piece, sql_skeleton, Codec, Dialect, EncodeError, Tree};
 use crate::yaml;
 use serde_json::{json, Map, Value};
@@ -76,10 +76,6 @@ pub struct Unresolved {
     pub node: Option<usize>,
 }
 
-pub fn placeholder(category: &str) -> String {
-    format!("[PII_{}]", category.to_uppercase())
-}
-
 // --- synthetic replacement ---
 
 struct Locale {
@@ -119,51 +115,114 @@ fn locale(name: &str) -> Option<Locale> {
 
 const TEST_NETS: [&str; 3] = ["192.0.2", "198.51.100", "203.0.113"];
 
-/// Consistent synthetic values per (category, exact value) within one run. Same sequence as the Python Replacer.
+/// Consistent replacements per (mode, category, exact value) within one run, rendered from the catalog's templates.
+/// Same sequence as the Python Replacer.
 pub struct Replacer {
     pub warnings: Vec<String>,
     loc: Locale,
-    mapping: HashMap<(String, String), String>,
+    templates: Templates,
+    mapping: HashMap<(bool, String, String), String>,
     used: HashSet<String>,
     pub avoid: HashSet<String>,
-    counts: HashMap<(String, bool), usize>,
+    counts: HashMap<String, usize>,
+}
+
+fn template_var_re() -> &'static regex::Regex {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"\{([a-z0-9_]+)\}").unwrap())
+}
+
+fn single(names: &[&str], i: usize) -> String {
+    let n = names.len();
+    if i < n {
+        names[i].to_string()
+    } else if i < n * n {
+        format!("{}-{}", names[i % n], names[(i / n) % n])
+    } else {
+        format!("{}{i}", names[i % n])
+    }
 }
 
 impl Replacer {
-    pub fn new(name: &str) -> Replacer {
+    pub fn new(name: &str, templates: Templates) -> Replacer {
         let mut warnings = vec![];
         let loc = locale(name).unwrap_or_else(|| {
             warnings.push(format!("locale '{name}' not supported; names and addresses use 'en' (supported: en, fr, de)"));
             locale("en").unwrap()
         });
-        Replacer { warnings, loc, mapping: HashMap::new(), used: HashSet::new(), avoid: HashSet::new(), counts: HashMap::new() }
+        Replacer { warnings, loc, templates, mapping: HashMap::new(), used: HashSet::new(), avoid: HashSet::new(), counts: HashMap::new() }
     }
 
-    pub fn get(&mut self, category: &str, value: &str) -> Result<String, String> {
-        let key = (category.to_string(), value.to_string());
+    fn placeholder_tpl(&self, category: &str) -> String {
+        self.templates.placeholder.get(category).cloned().unwrap_or_else(|| format!("__{}__", category.to_uppercase()))
+    }
+
+    pub fn get(&mut self, category: &str, value: &str, placeholder: bool) -> Result<String, String> {
+        let key = (placeholder, category.to_string(), value.to_string());
         if let Some(v) = self.mapping.get(&key) {
             return Ok(v.clone());
         }
-        let pool = (category.to_string(), category == "person_name" && value.split_whitespace().count() == 1);
-        for _ in 0..10_000 {
-            let c = self.counts.entry(pool.clone()).or_insert(0);
-            let i = *c;
-            *c += 1;
-            let new = self.make(category, i, value)?;
-            if !self.used.contains(&new) && !self.avoid.contains(&new) {
-                self.used.insert(new.clone());
-                self.mapping.insert(key, new.clone());
-                return Ok(new);
+        let new = if placeholder {
+            let tpl = self.placeholder_tpl(category);
+            if !tpl.contains("{n}") {
+                return Ok(tpl);
             }
-        }
-        Err(format!("synthetic {category} pool exhausted"))
+            let c = self.counts.entry(format!("placeholder\x00{category}\x00{tpl}")).or_insert(0);
+            *c += 1;
+            tpl.replace("{n}", &c.to_string())
+        } else {
+            let Some(tpl) = self.templates.synthetic.get(category).cloned() else {
+                return Ok(self.placeholder_tpl(category));
+            };
+            let orig = original(category, value);
+            let tpl = template_var_re().replace_all(&tpl, |c: &regex::Captures| orig.get(&c[1]).cloned().unwrap_or_else(|| c[0].to_string())).into_owned();
+            let single_name = category == "person_name" && value.split_whitespace().count() == 1;
+            let pool = format!("synthetic\x00{category}\x00{tpl}\x00{single_name}");
+            let mut found = None;
+            for _ in 0..10_000 {
+                let c = self.counts.entry(pool.clone()).or_insert(0);
+                let i = *c;
+                *c += 1;
+                let mut err = None;
+                let new = template_var_re()
+                    .replace_all(&tpl, |c: &regex::Captures| match self.var(&c[1], i, value, category) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            err = Some(e);
+                            String::new()
+                        }
+                    })
+                    .into_owned();
+                if let Some(e) = err {
+                    return Err(e);
+                }
+                if !self.used.contains(&new) && !self.avoid.contains(&new) {
+                    found = Some(new);
+                    break;
+                }
+            }
+            let new = found.ok_or(format!("synthetic {category} pool exhausted"))?;
+            self.used.insert(new.clone());
+            new
+        };
+        self.mapping.insert(key, new.clone());
+        Ok(new)
     }
 
-    fn make(&self, category: &str, i: usize, value: &str) -> Result<String, String> {
+    fn var(&self, name: &str, i: usize, value: &str, category: &str) -> Result<String, String> {
         let l = &self.loc;
-        Ok(match category {
-            "email" => format!("user{}@example.com", i + 1),
-            "ipv4" => {
+        let v = i + 1;
+        let exhausted = || format!("synthetic {category} pool exhausted");
+        Ok(match name {
+            "n" => v.to_string(),
+            "host8" | "host16" | "host24" => {
+                let bits: usize = name[4..].parse().unwrap();
+                if v >= (1 << bits) - 1 {
+                    return Err(exhausted());
+                }
+                (0..bits / 8).rev().map(|k| ((v >> (8 * k)) & 255).to_string()).collect::<Vec<_>>().join(".")
+            }
+            "doc" => {
                 if i < 254 * 3 {
                     format!("{}.{}", TEST_NETS[i / 254], i % 254 + 1)
                 } else {
@@ -180,18 +239,14 @@ impl Replacer {
                     out.ok_or("synthetic ipv4 pool exhausted")?
                 }
             }
-            "ipv6" => format!("2001:db8::{:x}", i + 1),
-            "person_name" => {
+            "nhex" => format!("{v:x}"),
+            "first" => single(l.firsts, i),
+            "last" => single(l.lasts, i),
+            "full" => {
                 let (nf, nl) = (l.firsts.len(), l.lasts.len());
                 let (first, last) = (l.firsts[i % nf], l.lasts[(i / nf) % nl]);
                 if value.split_whitespace().count() == 1 {
-                    if i < nf {
-                        first.to_string()
-                    } else if i < nf * nf {
-                        format!("{first}-{}", l.firsts[(i / nf) % nf])
-                    } else {
-                        format!("{first}{i}")
-                    }
+                    single(l.firsts, i)
                 } else if i < nf * nl {
                     format!("{first} {last}")
                 } else if i < nf * nl * 26 {
@@ -200,16 +255,37 @@ impl Replacer {
                     format!("{first} {last} {i}")
                 }
             }
-            "postal_address" => {
-                let n = l.streets.len() * l.cities.len();
-                l.addr_fmt
-                    .replace("{n}", &(i / n + 1).to_string())
-                    .replace("{street}", l.streets[i % l.streets.len()])
-                    .replace("{city}", l.cities[(i / l.streets.len()) % l.cities.len()])
+            _ => {
+                let (ns, nc) = (l.streets.len(), l.cities.len());
+                let (number, street, city) = (i / (ns * nc) + 1, l.streets[i % ns], l.cities[(i / ns) % nc]);
+                match name {
+                    "address" => l.addr_fmt.replace("{n}", &number.to_string()).replace("{street}", street).replace("{city}", city),
+                    "number" => number.to_string(),
+                    "street" => street.to_string(),
+                    "city" => city.to_string(),
+                    _ => return Err(format!("unknown template variable {{{name}}}")),
+                }
             }
-            other => placeholder(other),
         })
     }
+}
+
+fn original(category: &str, value: &str) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    match category {
+        "email" => {
+            let (local, domain) = value.rsplit_once('@').unwrap_or(("", value));
+            m.insert("local".into(), local.into());
+            m.insert("domain".into(), domain.into());
+        }
+        "ipv4" => {
+            for (k, p) in value.split('.').take(4).enumerate() {
+                m.insert(format!("o{}", k + 1), p.into());
+            }
+        }
+        _ => {}
+    }
+    m
 }
 
 // --- helpers ---
@@ -366,7 +442,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(catalog: Catalog, config: Config) -> Engine {
-        let replacer = Replacer::new(&config.locale);
+        let replacer = Replacer::new(&config.locale, catalog.templates.clone());
         Engine { catalog, config, replacer }
     }
 
@@ -571,10 +647,7 @@ impl Engine {
 
     fn repl(&mut self, tree: &Tree, f: &Finding) -> Result<String, String> {
         let cat = self.catalog.categories[f.category].clone();
-        if self.config.placeholder {
-            return Ok(placeholder(&cat));
-        }
-        self.replacer.get(&cat, &tree.nodes[f.node].text[f.start..f.end])
+        self.replacer.get(&cat, &tree.nodes[f.node].text[f.start..f.end], self.config.placeholder)
     }
 
     fn check_encodable(tree: &Tree, f: &Finding, t: String) -> Result<(), EncodeError> {

@@ -27,7 +27,7 @@ The program has three modes:
 2. **train** — Run test data through an S1 model and an LLM to find PII that the current pattern catalog misses, and write an amended catalog.
 3. **mask** — Replace PII found by the pattern catalog with synthetic values. No S1 model, no LLM, no network access.
 
-Initial PII categories are email addresses, IPv4 and IPv6 addresses, person names, and postal addresses. Treat IP addresses as PII for this product. Support multiple languages, including mixed-language input; publish a tested language list rather than claiming universal coverage.
+Initial PII categories are email addresses, IPv4 and IPv6 addresses, person names (full names, and first or last names alone where a pattern knows which it found), and postal addresses. Treat IP addresses as PII for this product. Support multiple languages, including mixed-language input; publish a tested language list rather than claiming universal coverage.
 
 Required top-level input formats are plain text (including logs and stack traces), JSON Lines, SQL, JSON, and YAML. A format is supported only when its parser, replacement escaping, and output validation are implemented. Supported SQL dialects: `ansi`, `postgres`, `mysql`, and `sqlite`.
 
@@ -57,7 +57,7 @@ Input: test data from files, directories, or stdin; a starting pattern catalog; 
 For each chunk, for each node, for each window:
 
 1. Ask the S1 model whether the window contains PII, per category. If negative, continue with the next window. If any catalog pattern matches in an S1-negative window, record the disagreement (possible S1 false negative or pattern false positive).
-2. Apply the working catalog and replace matches with **placeholders**, not synthetic values. A synthetic name is still a name, so the S1 model would flag it again. Placeholders have the form `[PII_EMAIL]`, `[PII_PERSON_NAME]`, and so on, and the S1 questions state that placeholders are not PII.
+2. Apply the working catalog and replace matches with **placeholders**, not synthetic values. A synthetic name is still a name, so the S1 model would flag it again. These internal placeholders have the form `[PII_EMAIL]`, `[PII_PERSON_NAME]`, and so on, independent of the configurable placeholder templates, and the S1 questions state that placeholders are not PII.
 3. Ask the S1 model again on the masked window. If negative, the catalog covers this window. Continue.
 4. If still positive, send the masked window to the LLM with the category list and the IDs and regexes of related catalog patterns. The LLM returns structured JSON: either `no_pii` (a judgement that the S1 answer is a false positive), or a list of amendments. An amendment adds a pattern or modifies an existing one, and carries a category, a regex, an optional validator, synthetic positive examples, negative examples, and a one-line rationale.
 5. Validate each amendment (see Amendment validation). Return validation errors to the LLM and retry, up to `--max-llm-attempts` (default 2).
@@ -349,7 +349,37 @@ Report unsupported regions rather than claiming the whole file was masked.
 
 ## Replacement behavior
 
-`--replace synthetic` (default) generates category-compatible synthetic values: email for email, IPv4 for IPv4, IPv6 for IPv6, person name for person name, and address for address. Use documented non-routable or example-value policies for network identifiers (for example `192.0.2.0/24`, `2001:db8::/32`, `example.com`). `--replace placeholder` writes `[PII_<CATEGORY>]` tokens; train mode always uses placeholders internally.
+Replacement output is parametrized by templates in the catalog's `replace` block, one per category and mode:
+
+```json
+"replace": {
+  "synthetic":   {"email": "user{n}@example.com", "ipv4": "{o1}.{host24}", "ipv6": "2001:db8::{nhex}",
+                  "person_name": "{full}", "first_name": "{first}", "last_name": "{last}", "postal_address": "{address}"},
+  "placeholder": {"email": "__EMAIL_ADDRESS__", "ipv4": "__IP4_ADDRESS__", "ipv6": "__IP6_ADDRESS__",
+                  "person_name": "__FULL_NAME__", "first_name": "__FIRST_NAME__", "last_name": "__LAST_NAME__",
+                  "postal_address": "__MAILING_ADDRESS__"}
+}
+```
+
+`--replace synthetic` (default) renders the synthetic template; `--replace placeholder` renders the placeholder template. A template is literal text with `{variable}` substitutions. Every template may use `{n}` (1, 2, 3, ... for each distinct original value). Synthetic templates may also use:
+
+| Category | Variables |
+| - | - |
+| `email` | `{local}`, `{domain}` (from the original) |
+| `ipv4` | `{o1}`–`{o4}` (original octets); `{host8}`, `{host16}`, `{host24}` (the counter written as the last 1, 2, or 3 octets, starting at 1); `{doc}` (documentation and reserved ranges: `192.0.2.1`, ..., then `198.18.0.0/15`, then `240.0.0.0/4`) |
+| `ipv6` | `{nhex}` (the counter in hexadecimal) |
+| `person_name` | `{full}` (first and last name, or a first name for a single-word original), `{first}`, `{last}` |
+| `first_name`, `last_name` | `{first}`, `{last}` |
+| `postal_address` | `{address}` (locale format), `{number}`, `{street}`, `{city}` |
+
+Rules:
+
+- Variables taken from the original (`{local}`, `{domain}`, `{o1}`–`{o4}`) select a separate counter. With the default `{o1}.{host24}`, `56.25.68.23` becomes `56.0.0.1`, the next distinct `56.x.x.x` address becomes `56.0.0.2`, and the first `10.x.x.x` address becomes `10.0.0.1`. The default keeps an address's first octet, so replacements are routable addresses in the same /8; use `{doc}` for non-routable documentation ranges instead.
+- A synthetic value is never reused for a different original and never equals a value already seen in the input; the counter skips such values. A counter that runs out of its range (for example `{host8}` after 254 values) stops processing with an error.
+- Placeholders repeat for every value of a category unless their template contains `{n}`, as in `__EMAIL_ADDRESS_{n}__`, which numbers distinct values consistently.
+- A category without a synthetic template is replaced by its placeholder; a category without a placeholder template uses `__<CATEGORY>__`.
+- Unknown variables and categories fail catalog load.
+- Train mode and the S1 residual check do not use these templates. They mask with fixed internal markers (`[PII_EMAIL]`), which the S1 questions describe as already-removed data.
 
 Default to consistent replacements for the same category and exact decoded value within one run, across chunks and across levels. Do not infer that similar names identify the same person. Cross-run persistence is an optional later feature.
 
