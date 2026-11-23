@@ -388,6 +388,16 @@ training = engine.train(stream)          # training.catalog, training.report
 
 The engine takes binary streams, not whole strings, because processing is chunked. Format adapters, codecs, the chunked reader, detectors, S1 and LLM adapters, span resolution, and replacement providers are separate modules that can be tested independently.
 
+Install the CLI with [pipx](https://pipx.pypa.io/), which gives it an isolated environment and puts `nonnymizer` on `PATH`:
+
+```bash
+pipx install .                               # from a checkout
+pipx install '.[bedrock]'                    # with the Bedrock S1 and LLM backends
+pipx inject nonnymizer 'anthropic[bedrock]'  # add the Bedrock backends to an existing install
+pipx install --force .                       # reinstall after pulling changes
+pipx install --editable .                    # development: the CLI runs the checkout's code
+```
+
 ```bash
 nonnymizer detect app.log --catalog patterns.json --report findings.jsonl
 nonnymizer detect input.yaml --format yaml --catalog patterns.json --s1 http

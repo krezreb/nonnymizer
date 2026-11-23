@@ -79,7 +79,7 @@ class BedrockS1:
     """S1 model deployed on AWS Bedrock (for example through Custom Model Import), called with InvokeModel."""
 
     def __init__(self, model_arn, region):
-        import boto3  # optional dependency: pip install 'nonnymizer[bedrock]'
+        import boto3  # optional dependency: pipx inject nonnymizer 'anthropic[bedrock]'
 
         self.model_arn = model_arn
         self.client = boto3.client("bedrock-runtime", region_name=region)

@@ -165,8 +165,11 @@ def main(argv=None):
     try:
         conf = _load_config(a)
         s1 = _make_s1(a, conf) if a.command in ("detect", "train") else None
-    except (OSError, ValueError, tomllib.TOMLDecodeError, ImportError) as e:
+    except (OSError, ValueError, tomllib.TOMLDecodeError) as e:
         _err(str(e))
+        return 1
+    except ImportError as e:
+        _err(f"{e}; install with: pipx inject nonnymizer 'anthropic[bedrock]'")
         return 1
     try:
         if a.command == "detect":
@@ -251,7 +254,7 @@ def _train(a, conf, catalog, s1):
     try:
         llm = BedrockLLM(region, model, a.llm_effort or lc.get("effort", "high"))
     except ImportError as e:
-        _err(f"{e}; install with: pip install 'nonnymizer[bedrock]'")
+        _err(f"{e}; install with: pipx inject nonnymizer 'anthropic[bedrock]'")
         return 1
     _err(f"masked input text is sent to the Bedrock LLM {model} in {region}")
     trainer = Trainer(catalog, s1, llm, _config(a, conf), a.max_rounds, a.max_llm_attempts, log=lambda m: _err(m))

@@ -71,7 +71,7 @@ class BedrockLLM:
     """Claude on AWS Bedrock through the Anthropic SDK's Mantle client, with structured outputs."""
 
     def __init__(self, region, model="anthropic.claude-opus-5-5", effort="high"):
-        import anthropic  # optional dependency: pip install 'nonnymizer[bedrock]'
+        import anthropic  # optional dependency: pipx inject nonnymizer 'anthropic[bedrock]'
 
         self.anthropic, self.model, self.effort = anthropic, model, effort
         self.client = anthropic.AnthropicBedrockMantle(aws_region=region)
