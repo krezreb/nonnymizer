@@ -29,7 +29,7 @@ The program has three modes:
 
 Initial PII categories are email addresses, IPv4 and IPv6 addresses, person names, and postal addresses. Treat IP addresses as PII for this product. Support multiple languages, including mixed-language input; publish a tested language list rather than claiming universal coverage.
 
-Required top-level input formats are plain text (including logs and stack traces), JSON, YAML, and SQL. Format support may ship incrementally, but a format is supported only when its parser, replacement escaping, and output validation are implemented. SQL support must name the supported dialects.
+Required top-level input formats are plain text (including logs and stack traces), JSON Lines, SQL, JSON, and YAML. A format is supported only when its parser, replacement escaping, and output validation are implemented. Supported SQL dialects: `ansi`, `postgres`, `mysql`, and `sqlite`.
 
 Required nested encodings are listed in the codec catalog section. Nesting is arbitrary up to a configured depth: a URL-encoded string inside a stack trace, a Base64 block scalar inside a YAML file, JSON inside that Base64, and so on.
 
@@ -169,7 +169,8 @@ The S1 API returns decisions, not spans. Detect mode may optionally localize con
 
 - Input is a file or stdin. Read bytes, never the whole stream at once for streaming formats.
 - Character encoding is configurable (`--encoding`, default UTF-8). Decode incrementally. Never split a multi-byte character across chunks: move the chunk boundary back to the previous character boundary. Reject undecodable input without lossy conversion.
-- Top-level format is set with `--format` (default `text`). `text` streams. `json`, `yaml`, and `sql` must be parsed as a whole document, so they are read completely up to `--max-document` (default 256 MiB) and then chunked by string region. An input above the limit is an error, not a silent truncation.
+- Top-level format is set with `--format` (default `text`). `text`, `jsonl`, and `sql` stream. `json` and `yaml` must be parsed as a whole document, so they are read completely up to `--max-document` (default 256 MiB). An input above the limit is an error, not a silent truncation.
+- Each streaming format has its own cut rule: `text` cuts at whitespace outside multi-line base64 blocks; `jsonl` cuts only at line ends; `sql` cuts only after a top-level `;` (outside literals, identifiers, and comments). `jsonl` and `sql` use no back context, because each slice starts at a line or statement boundary. A line or statement longer than `--max-region` is reported as unresolved.
 
 ### Chunking and read-ahead
 
@@ -302,7 +303,9 @@ The detector, decoder, and encoder are implemented per language. Their behavior 
 | - | - | - | - |
 | `json` | container | Top-level format, or a `{...}` object in text that parses completely as JSON. Yields one `json_string` node per string literal | Indentation is not reformatted: edits are applied to string literals in place |
 | `yaml` | container | Top-level format only. Yields one `yaml_scalar` node per string scalar | Scalar style (plain, quoted, literal), indentation. A plain scalar that a replacement would make invalid or change in type is rewritten in single quotes. Folded and multi-line flow scalars are scan-only |
-| `sql` | container | Top-level format only, named dialect | Quote character and escape convention per literal |
+| `jsonl` | container | Top-level format only. Each non-blank line is one JSON document; an invalid line is reported and scanned as plain text | As `json` |
+| `sql` | container | Top-level format only, with `--sql-dialect`. Yields `sql_string` nodes for string literals and `sql_comment` nodes for comments. Quoted identifiers are not literals | Quote character and escape convention per literal |
+| `sql_string` | transform / segment | String literals: `'...'` with doubled quotes in every dialect; backslash escapes in `mysql` (also `"..."` strings) and in `postgres` `E'...'`; `postgres` dollar-quoted `$tag$...$tag$` | Which characters were escaped and how |
 | `json_string` | transform / segment | String literals of a detected JSON value | Which characters were escaped and how (`\uXXXX`, `\/`) |
 | `html_entities` | transform / segment | `&name;`, `&#NNN;`, `&#xHH;` sequences | Named, decimal, or hexadecimal form per character; hex case |
 | `url` | transform / segment | At least one `%HH` sequence, and decoding changes the text | `+` or `%20` for space; hex case; which characters were encoded |
@@ -332,9 +335,17 @@ HTML entity handling is required in every format. For example, `alice&#64;exampl
 
 Use syntax-aware parsing and source edits. Parsing and serializing an entire document is acceptable only when the caller explicitly permits formatting normalization.
 
-For JSON, preserve value types and structure and escape replacement strings correctly. For YAML, preserve scalar semantics, indentation, quoting, and supported anchors or aliases; reject unsupported constructs. For SQL, replace supported literals with dialect-correct escaping and preserve statement structure. Do not execute input SQL. Parseability is required; database constraints such as column lengths and uniqueness require separately supplied schema constraints.
+For JSON and JSON Lines, preserve value types and structure and escape replacement strings correctly. For YAML, preserve scalar semantics, indentation, quoting, and supported anchors or aliases. Folded (`>`) and multi-line single-quoted scalars are edited in place; an edited multi-line plain scalar is written on one line; multi-line double-quoted scalars are scanned but not edited. For SQL, replace literals with dialect-correct escaping and preserve statement structure. Do not execute input SQL. Database constraints such as column lengths and uniqueness require separately supplied schema constraints.
 
-Scan keys, identifiers, and comments for PII. Replacing PII in those regions requires an explicit format-specific policy, because renaming them can change semantics. Report unsupported regions rather than claiming the whole file was masked.
+Validation after masking: JSON, JSON Lines, and YAML are parsed again and their shape (types, keys, and structure, with string values blanked) must equal the input's. SQL is tokenized again and the text outside literals and comments must be identical.
+
+Scan keys, identifiers, and comments for PII. Policies:
+
+- Mapping keys in JSON, JSON Lines, and YAML are reported, not replaced, unless `--mask-keys` is given. Renaming a key can change how a consumer reads the document.
+- SQL comments are edited in place; a replacement may not contain a line break or comment delimiter. Quoted SQL identifiers are reported, not replaced.
+- YAML comments and anything else outside a string value are reported, not replaced.
+
+Report unsupported regions rather than claiming the whole file was masked.
 
 ## Replacement behavior
 
@@ -382,10 +393,11 @@ nonnymizer detect app.log --catalog patterns.json --report findings.jsonl
 nonnymizer detect input.yaml --format yaml --catalog patterns.json --s1 http
 nonnymizer train tests/corpus/ --catalog patterns.json --out patterns.next.json --config nonnymizer.toml
 cat app.log | nonnymizer mask --catalog patterns.json > masked.log
-nonnymizer mask input.sql --format sql --sql-dialect DIALECT --catalog patterns.json --output masked.sql
+nonnymizer mask dump.sql --format sql --sql-dialect mysql --catalog patterns.json --output masked.sql
+nonnymizer mask events.jsonl --format jsonl --mask-keys > masked.jsonl
 ```
 
-Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. Mask options: `--replace`, `--locale`, `--partial`. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonnymizer check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
+Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonnymizer check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
 
 Exit codes: 0 for completed processing, 1 for invalid input or processing failure, 2 for unresolved findings or incomplete coverage. Detect does not fail merely because PII was found. Train returns 2 if unresolved windows remain.
 
@@ -453,7 +465,7 @@ Deliver a repeatable command (`nonnymizer benchmark --config benchmark.toml --re
 
 **Stage 5: Benchmark.** Run the benchmark on target hardware; select chunk size, S1 window, and concurrency defaults.
 
-**Stage 6: SQL and multilingual qualification.** SQL dialects, expanded corpus, final language list and quality gates.
+**Stage 6: Multilingual qualification.** Expanded corpus, final language list and quality gates. (SQL and JSON Lines shipped with the Python implementation.)
 
 **Stage 7: Rust implementation.** Detect and mask first, passing the shared conformance fixtures.
 
@@ -463,4 +475,4 @@ Open decisions:
 - Whether sending test data to Bedrock is acceptable, and in which AWS region.
 - LLM model choice and per-run cost budget for train mode.
 - Whether names and addresses need a mechanism beyond regex (for example word lists) once train mode measures the residual.
-- S1 model size and serving backend, thresholds, window size, chunk-size default confirmation, nesting depth and size limits, supported languages and locales, SQL dialects, and quality and throughput targets.
+- S1 model size and serving backend, thresholds, window size, chunk-size default confirmation, nesting depth and size limits, supported languages and locales, and quality and throughput targets.

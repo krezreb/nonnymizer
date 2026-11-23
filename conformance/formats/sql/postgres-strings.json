@@ -1,0 +1,71 @@
+{
+  "format": "sql",
+  "input": "INSERT INTO t VALUES ('it''s ann@example.com', E'line\\nbob@example.org', $q$ carol@example.net $q$);\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        29,
+        44
+      ],
+      "path": [
+        {
+          "codec": "sql_string",
+          "range": [
+            23,
+            44
+          ]
+        }
+      ],
+      "span": [
+        5,
+        20
+      ]
+    },
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        55,
+        70
+      ],
+      "path": [
+        {
+          "codec": "sql_string",
+          "range": [
+            49,
+            70
+          ]
+        }
+      ],
+      "span": [
+        5,
+        20
+      ]
+    },
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        77,
+        94
+      ],
+      "path": [
+        {
+          "codec": "sql_string",
+          "range": [
+            76,
+            95
+          ]
+        }
+      ],
+      "span": [
+        1,
+        18
+      ]
+    }
+  ],
+  "masked": "INSERT INTO t VALUES ('it''s [PII_EMAIL]', E'line\\n[PII_EMAIL]', $q$ [PII_EMAIL] $q$);\n",
+  "sql_dialect": "postgres"
+}

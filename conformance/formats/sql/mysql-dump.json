@@ -1,0 +1,100 @@
+{
+  "format": "sql",
+  "input": "-- Host: db.internal    Database: app\nINSERT INTO `users` VALUES (1,'ann@example.com','O\\'Brien','10.0.0.1'),(2,'bob@example.org','{\\\"ip\\\":\\\"10.0.0.2\\\"}','x');\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        69,
+        84
+      ],
+      "path": [
+        {
+          "codec": "sql_string",
+          "range": [
+            69,
+            84
+          ]
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    },
+    {
+      "category": "ipv4",
+      "level": 1,
+      "source": [
+        98,
+        106
+      ],
+      "path": [
+        {
+          "codec": "sql_string",
+          "range": [
+            98,
+            106
+          ]
+        }
+      ],
+      "span": [
+        0,
+        8
+      ]
+    },
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        113,
+        128
+      ],
+      "path": [
+        {
+          "codec": "sql_string",
+          "range": [
+            113,
+            128
+          ]
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    },
+    {
+      "category": "ipv4",
+      "level": 2,
+      "source": [
+        141,
+        149
+      ],
+      "path": [
+        {
+          "codec": "sql_string",
+          "range": [
+            131,
+            152
+          ]
+        },
+        {
+          "codec": "json_string",
+          "range": [
+            7,
+            15
+          ],
+          "at": "/ip"
+        }
+      ],
+      "span": [
+        0,
+        8
+      ]
+    }
+  ],
+  "masked": "-- Host: db.internal    Database: app\nINSERT INTO `users` VALUES (1,'[PII_EMAIL]','O\\'Brien','[PII_IPV4]'),(2,'[PII_EMAIL]','{\\\"ip\\\":\\\"[PII_IPV4]\\\"}','x');\n",
+  "sql_dialect": "mysql"
+}

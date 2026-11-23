@@ -1,0 +1,80 @@
+{
+  "format": "jsonl",
+  "input": "{\"event\": \"login\", \"ip\": \"203.0.113.9\", \"user\": \"ann@example.com\"}\n{\"event\": \"logout\", \"detail\": \"a&#64;b.co\"}\n",
+  "findings": [
+    {
+      "category": "ipv4",
+      "level": 1,
+      "source": [
+        26,
+        37
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            26,
+            37
+          ],
+          "at": "/ip"
+        }
+      ],
+      "span": [
+        0,
+        11
+      ]
+    },
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        49,
+        64
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            49,
+            64
+          ],
+          "at": "/user"
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    },
+    {
+      "category": "email",
+      "level": 2,
+      "source": [
+        98,
+        108
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            98,
+            108
+          ],
+          "at": "/detail"
+        },
+        {
+          "codec": "html_entities",
+          "range": [
+            0,
+            10
+          ]
+        }
+      ],
+      "span": [
+        0,
+        6
+      ]
+    }
+  ],
+  "masked": "{\"event\": \"login\", \"ip\": \"[PII_IPV4]\", \"user\": \"[PII_EMAIL]\"}\n{\"event\": \"logout\", \"detail\": \"[PII_EMAIL]\"}\n"
+}

@@ -1,0 +1,50 @@
+{
+  "format": "sql",
+  "input": "/* exported for dee@example.com */\nUPDATE accounts SET email = 'eve@example.com' WHERE id = 7;\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        16,
+        31
+      ],
+      "path": [
+        {
+          "codec": "sql_comment",
+          "range": [
+            2,
+            32
+          ]
+        }
+      ],
+      "span": [
+        14,
+        29
+      ]
+    },
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        64,
+        79
+      ],
+      "path": [
+        {
+          "codec": "sql_string",
+          "range": [
+            64,
+            79
+          ]
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    }
+  ],
+  "masked": "/* exported for [PII_EMAIL] */\nUPDATE accounts SET email = '[PII_EMAIL]' WHERE id = 7;\n",
+  "sql_dialect": "ansi"
+}

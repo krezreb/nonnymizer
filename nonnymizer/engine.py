@@ -1,7 +1,9 @@
 """Engine: chunked reading with read-ahead, scanning every encoding layer, resolving findings, detect and mask."""
 
+import bisect
 import codecs
 import io
+import ipaddress
 import json
 import re
 from collections import Counter
@@ -12,10 +14,11 @@ import yaml
 from . import s1 as s1mod
 from .catalog import Catalog
 from .kev import KevError
-from .layers import DEFS, EncodeError, build, encode_block, encode_piece, encode_yaml_plain
+from .layers import DEFS, SQL_DIALECTS, EncodeError, build, encode_block, encode_piece, encode_yaml_plain, sql_skeleton
 
 EMAIL, IPV4, IPV6, NAME, ADDRESS = "email", "ipv4", "ipv6", "person_name", "postal_address"
-FORMATS = ("text", "json", "yaml")
+FORMATS = ("text", "jsonl", "sql", "json", "yaml")
+STREAMING = ("text", "jsonl", "sql")  # json and yaml are read whole
 
 
 @dataclass
@@ -37,6 +40,8 @@ class Config:
     span_threshold: float = 0.5
     max_span_tokens: int = 8
     max_questions: int = 2000
+    sql_dialect: str | None = None  # required for --format sql
+    mask_keys: bool = False  # replace PII in JSON and YAML mapping keys too
 
     def threshold(self, category):
         return self.s1_thresholds.get(category, self.s1_threshold)
@@ -91,6 +96,8 @@ LOCALES = {
            ["10115 Berlin", "80331 München", "20095 Hamburg", "50667 Köln"]),
 }
 _TEST_NETS = ("192.0.2", "198.51.100", "203.0.113")  # RFC 5737 documentation ranges
+# after those: 198.18.0.0/15 (RFC 2544 benchmarking), then 240.0.0.0/4 (reserved); none are routable on the internet
+_IPV4_POOLS = ((int(ipaddress.IPv4Address("198.18.0.1")), (1 << 17) - 2), (int(ipaddress.IPv4Address("240.0.0.1")), (1 << 28) - 2))
 
 
 class Replacer:
@@ -107,9 +114,10 @@ class Replacer:
     def __call__(self, category, value):
         key = (category, value)
         if key not in self.mapping:
+            pool = (category, category == NAME and len(value.split()) == 1)  # single names count separately
             for _ in range(10_000):
-                i = self.counts[category]
-                self.counts[category] += 1
+                i = self.counts[pool]
+                self.counts[pool] += 1
                 new = self._make(category, i, value)
                 if new not in self.used and new not in self.avoid:
                     break
@@ -123,15 +131,27 @@ class Replacer:
         if category == EMAIL:
             return f"user{i + 1}@example.com"
         if category == IPV4:
-            if i >= 254 * len(_TEST_NETS):
-                raise RuntimeError("synthetic ipv4 pool exhausted")
-            return f"{_TEST_NETS[i // 254]}.{i % 254 + 1}"
+            if i < 254 * len(_TEST_NETS):
+                return f"{_TEST_NETS[i // 254]}.{i % 254 + 1}"
+            i -= 254 * len(_TEST_NETS)
+            for base, size in _IPV4_POOLS:
+                if i < size:
+                    return str(ipaddress.IPv4Address(base + i))
+                i -= size
+            raise RuntimeError("synthetic ipv4 pool exhausted")
         if category == IPV6:
             return f"2001:db8::{i + 1:x}"
         if category == NAME:
-            # ponytail: 64 first+last combinations before repeats are skipped; grow the lists if runs need more
-            first, last = self.firsts[i % len(self.firsts)], self.lasts[(i // len(self.firsts)) % len(self.lasts)]
-            return first if len(value.split()) == 1 else f"{first} {last}"
+            nf, nl = len(self.firsts), len(self.lasts)
+            first, last = self.firsts[i % nf], self.lasts[(i // nf) % nl]
+            # ponytail: after the plain and middle-initial combinations, names get a number; grow the lists for realism
+            if len(value.split()) == 1:
+                return first if i < nf else f"{first}-{self.firsts[(i // nf) % nf]}" if i < nf * nf else f"{first}{i}"
+            if i < nf * nl:
+                return f"{first} {last}"
+            if i < nf * nl * 26:
+                return f"{first} {chr(65 + (i // (nf * nl)) % 26)}. {last}"
+            return f"{first} {last} {i}"
         if category == ADDRESS:
             n = len(self.streets) * len(self.cities)
             return self.addr_fmt.format(n=i // n + 1, street=self.streets[i % len(self.streets)],
@@ -152,6 +172,21 @@ def _top(node):
     while node.parent is not None and node.parent.parent is not None:
         node = node.parent
     return node
+
+
+def _overlapping_child(node, s, e):
+    """First child region overlapping [s, e); children are sorted and disjoint."""
+    kids = node.children
+    if not kids:
+        return None
+    starts = node.style.get("_starts")
+    if starts is None or len(starts) != len(kids):
+        starts = node.style["_starts"] = [c.start for c in kids]
+    i = max(bisect.bisect_right(starts, s) - 1, 0)
+    for c in kids[i:i + 2]:
+        if c.start < e and s < c.end:
+            return c
+    return None
 
 
 def _apply(text, pieces):
@@ -186,16 +221,31 @@ def _safe_cut(text, i):
     return i
 
 
-def _shape(v):
+def _shape(v, keys=True):
     if isinstance(v, dict):
-        return {k: _shape(x) for k, x in v.items()}
+        return {k: _shape(x, keys) for k, x in v.items()} if keys else [_shape(x, keys) for x in v.values()]
     if isinstance(v, list):
-        return [_shape(x) for x in v]
+        return [_shape(x, keys) for x in v]
     return "" if isinstance(v, str) else type(v).__name__
 
 
-def _parse(text, fmt):
-    return json.loads(text) if fmt == "json" else list(yaml.safe_load_all(text))
+def _jsonl_line(line, keys):
+    try:
+        return _shape(json.loads(line), keys)
+    except ValueError:
+        return ("invalid", line)
+
+
+def _structure(text, fmt, cfg):
+    """What masking must not change: parsed shape (string values blanked) or the SQL text outside literals."""
+    keys = not cfg.mask_keys
+    if fmt == "json":
+        return _shape(json.loads(text), keys)
+    if fmt == "yaml":
+        return _shape(list(yaml.safe_load_all(text)), keys)
+    if fmt == "jsonl":
+        return [_jsonl_line(l, keys) for l in text.splitlines() if l.strip()]
+    return sql_skeleton(text, cfg.sql_dialect)
 
 
 @dataclass
@@ -240,7 +290,7 @@ class Engine:
     def scan(self, text, fmt="text"):
         """Build the encoding tree and resolve catalog findings. Returns (root, findings, unresolved)."""
         cfg = self.config
-        root, notes = build(text, fmt, cfg.max_depth, cfg.max_decoded_factor * max(len(text), cfg.chunk_size))
+        root, notes = build(text, fmt, cfg.max_depth, cfg.max_decoded_factor * max(len(text), cfg.chunk_size), cfg.sql_dialect)
         rank = {p.id: i for i, p in enumerate(self.catalog.patterns)}
         cands = []
         for node in root.walk():
@@ -258,6 +308,9 @@ class Engine:
         findings = [f for fs in by_node.values() for f in fs]
         for f in findings:
             f.src = _src(f.node, f.start, f.end)
+        # an outer match that straddles an escape (e.g. "nbob@x" across "\nbob@x") yields to the decoded match
+        inner = [f.src for f in findings if not f.straddle]
+        findings = [f for f in findings if not (f.straddle and any(a < f.src[1] and f.src[0] < b for a, b in inner))]
         findings.sort(key=lambda f: f.src)
         unresolved = [Unresolved(reason, _src(n, 0, len(n.text)), node=n) for n, reason in notes]
         return root, findings, unresolved
@@ -266,7 +319,7 @@ class Engine:
     def _push_down(f):
         node, s, e = f.node, f.start, f.end
         while True:
-            hit = next((c for c in node.children if c.start < e and s < c.end), None)
+            hit = _overlapping_child(node, s, e)
             if hit is None:
                 break
             m = hit.from_parent(s, e) if hit.start <= s and e <= hit.end else None
@@ -276,14 +329,13 @@ class Engine:
             node, (s, e) = hit, m
         f.node, f.start, f.end = node, s, e
 
-    @staticmethod
-    def blocked(f):
+    def blocked(self, f):
         """Why a finding cannot be replaced, or None."""
         if f.straddle:
             return "overlaps the boundary of an encoded region"
         n = f.node
         while n is not None:
-            if n.key:
+            if n.key and not self.config.mask_keys:
                 return "inside a mapping key; keys are not replaced"
             if n.style.get("scan_only"):
                 return "inside a region that cannot be re-encoded (for example a folded YAML scalar)"
@@ -298,18 +350,20 @@ class Engine:
         """Yield one _Iter per emitted slice of the input. `stream` is a binary file object."""
         if fmt not in FORMATS:
             raise ValueError(f"format {fmt!r} not supported (supported: {', '.join(FORMATS)})")
+        if fmt == "sql" and self.config.sql_dialect not in SQL_DIALECTS:
+            raise ValueError(f"--format sql needs --sql-dialect ({', '.join(SQL_DIALECTS)})")
         cfg = self.config
         reader = _Reader(stream, encoding)
         buf, ends = "", []
 
-        def pull():
+        def pull(size=cfg.chunk_size):
             nonlocal buf
-            piece = reader.read(cfg.chunk_size)
+            piece = reader.read(size)
             if piece:
                 buf += piece
                 ends.append(len(buf))
 
-        if fmt == "text":
+        if fmt in STREAMING:
             pull()
             pull()
         else:
@@ -327,10 +381,11 @@ class Engine:
             while True:
                 lb = len(back)
                 root, findings, unresolved = self.scan(back + buf, fmt)
-                end, touches = self._emit_end(root, findings, lb, lb + limit, reader.eof)
+                end, touches = self._emit_end(root, fmt, findings, lb, lb + limit, reader.eof)
                 if touches and extra < cfg.max_region:
-                    pull()
-                    extra += cfg.chunk_size
+                    step = max(cfg.chunk_size, extra)  # double the buffer each time, so long statements rescan O(log n) times
+                    pull(step)
+                    extra += step
                     continue
                 break
             keep = lambda src, node: lb <= src[0] < end and (node is None or _top(node).start >= lb or _top(node) is root)
@@ -346,10 +401,21 @@ class Engine:
             ends = [e - n for e in ends if e > n]
 
     @staticmethod
-    def _emit_end(root, findings, lb, limit, eof):
+    def _cut(root, fmt, i):
+        """First position >= i where this format may be split: never inside a token, JSONL line or SQL statement."""
+        text = root.text
+        if fmt == "text":
+            return _safe_cut(text, i)
+        if fmt == "jsonl":
+            return i if i == 0 or text[i - 1:i] == "\n" else (text.find("\n", i) + 1 or len(text))
+        if fmt == "sql":
+            return next((p for p in root.style.get("safe", []) if p >= i), len(text))
+        return len(text)
+
+    def _emit_end(self, root, fmt, findings, lb, limit, eof):
         text, end = root.text, limit
         while True:
-            new = _safe_cut(text, end)
+            new = self._cut(root, fmt, end)
             for c in root.children:
                 if lb <= c.start < new < c.end:
                     new = c.end
@@ -370,22 +436,34 @@ class Engine:
         return lambda f: self.replacer(f.category, f.text)
 
     @staticmethod
+    def _check_encodable(f, repl):
+        """Raise EncodeError if the replacement cannot be written through every segment layer above it."""
+        t, n = repl(f), f.node
+        while n.parent is not None and n.enc is not None:
+            if n.codec == "yaml_scalar" and n.style["style"] == "plain":
+                break  # plain scalars are requoted when needed; block layers (base64) always encode
+            t = encode_piece(n, t)
+            n = n.parent
+
+    @staticmethod
     def render(node, lo, hi, findings, repl):
         """node.text[lo:hi] with `findings` (at or below `node`) replaced and every edited layer re-encoded."""
-        by_node, dirty = {}, set()
+        by_node, dirty, kids = {}, set(), {}
         for f in findings:
             by_node.setdefault(f.node, []).append(f)
             n = f.node
             while n is not None and n not in dirty:
                 dirty.add(n)
+                if n.parent is not None:
+                    kids.setdefault(n.parent, []).append(n)
                 n = n.parent
 
         def pieces(n, lo, hi):
             """Edits in n.text coordinates. Segment layers pass their edits up piece by piece, so every
             unchanged character keeps its original encoding at every level."""
             ps = [(f.start, f.end, repl(f)) for f in by_node.get(n, ()) if lo <= f.start and f.end <= hi]
-            for c in n.children:
-                if c not in dirty or c.start < lo or c.end > hi:
+            for c in kids.get(n, ()):
+                if c.start < lo or c.end > hi:
                     continue
                 inner = pieces(c, 0, len(c.text))
                 if c.enc is None:
@@ -393,7 +471,7 @@ class Engine:
                 elif c.codec == "yaml_scalar" and c.style["style"] == "plain":
                     ps.append((c.start, c.end, encode_yaml_plain(c, _apply(c.text, inner))))
                 else:
-                    ps += [(c.start + c.enc[s], c.start + c.enc[e], encode_piece(c, t)) for s, e, t in inner]
+                    ps += [(c.start + a, c.start + b, encode_piece(c, t)) for (s, e, t) in inner for a, b in [c.enc_span(s, e)]]
             return ps
 
         return _apply(node.text[lo:hi], [(s - lo, e - lo, t) for s, e, t in pieces(node, lo, hi)])
@@ -500,7 +578,7 @@ class Engine:
                 why = self.blocked(f)
                 if why is None:
                     try:
-                        self.render(it.root, it.lb, it.end, [f], repl)
+                        self._check_encodable(f, repl)
                     except EncodeError as e:
                         why = str(e)
                 if why:
@@ -508,12 +586,12 @@ class Engine:
                 else:
                     ok.append(f)
             text = self.render(it.root, it.lb, it.end, ok, repl)
-            if fmt != "text":
+            if fmt != "text" and ok:
                 try:
-                    if _shape(_parse(text, fmt)) != _shape(_parse(it.root.text, fmt)):
+                    if _structure(text, fmt, cfg) != _structure(it.root.text[it.lb:it.end], fmt, cfg):
                         raise ValueError
                 except (ValueError, yaml.YAMLError):
-                    unres.append(Unresolved("output failed structural validation", (0, len(it.root.text))))
+                    unres.append(Unresolved("output failed structural validation", (it.lb, it.end)))
             for f in ok:
                 nf += 1
                 records.append({"type": "finding", **self.finding_dict(f, it)})

@@ -1,0 +1,73 @@
+{
+  "format": "yaml",
+  "input": "note: >\n  Call Ana at\n  ana@example.org\n\n  later\nlist: [10.0.0.1, 'x 10.0.0.2']\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        24,
+        39
+      ],
+      "path": [
+        {
+          "codec": "yaml_scalar",
+          "range": [
+            6,
+            49
+          ],
+          "at": "/note"
+        }
+      ],
+      "span": [
+        12,
+        27
+      ]
+    },
+    {
+      "category": "ipv4",
+      "level": 1,
+      "source": [
+        56,
+        64
+      ],
+      "path": [
+        {
+          "codec": "yaml_scalar",
+          "range": [
+            56,
+            64
+          ],
+          "at": "/list/0"
+        }
+      ],
+      "span": [
+        0,
+        8
+      ]
+    },
+    {
+      "category": "ipv4",
+      "level": 1,
+      "source": [
+        69,
+        77
+      ],
+      "path": [
+        {
+          "codec": "yaml_scalar",
+          "range": [
+            67,
+            77
+          ],
+          "at": "/list/1"
+        }
+      ],
+      "span": [
+        2,
+        10
+      ]
+    }
+  ],
+  "masked": "note: >\n  Call Ana at\n  [PII_EMAIL]\n\n  later\nlist: ['[PII_IPV4]', 'x [PII_IPV4]']\n"
+}

@@ -134,6 +134,54 @@ def test_json_keys_and_structure():
     assert json.loads(out) == {"bob@example.org": {"ip": "192.0.2.1", "n": 3}, "list": ["x user1@example.com"]}
 
 
+def test_yaml_folded_and_multiline():
+    src = ("a: >-\n  Contact Ada at\n  ada@example.org or\n  10.0.0.1\n\n  next bob@example.org\n"
+           "b: plain multi\n  line carol@example.net\nc: 'quoted it''s\n  dee@example.com'\nd: [x, 10.0.0.9]\n")
+    out, summary, _ = mask(src, "yaml")
+    import yaml
+    assert summary["status"] == "complete"
+    assert yaml.safe_load(out) == {"a": "Contact Ada at user1@example.com or 192.0.2.1\nnext user2@example.com",
+                                   "b": "plain multi line user3@example.com", "c": "quoted it's user4@example.com",
+                                   "d": ["x", "192.0.2.2"]}
+    assert out.startswith("a: >-\n  Contact Ada at\n  user1@example.com or\n  192.0.2.1\n\n  next user2@example.com\n")
+
+
+def test_sql_dialects():
+    mysql = ("-- dump by bob@example.org\n/* host 10.1.2.3 */ INSERT INTO `u` VALUES (1,'ann@example.com','O\\'Brien'),"
+             "(2,'x@y.io;','{\\\"m\\\":\\\"z@q.co\\\"}');\nINSERT INTO `u` VALUES (3,'cara@example.net');\n")
+    want = ("-- dump by user1@example.com\n/* host 192.0.2.1 */ INSERT INTO `u` VALUES (1,'user2@example.com','O\\'Brien'),"
+            "(2,'user3@example.com;','{\\\"m\\\":\\\"user4@example.com\\\"}');\nINSERT INTO `u` VALUES (3,'user5@example.com');\n")
+    for size in (16, 12288):
+        out, summary, _ = mask(mysql, "sql", sql_dialect="mysql", chunk_size=size)
+        assert out == want, (size, out)
+    pg = "INSERT INTO t VALUES (E'a\\\\nb@x.com', $b$ hi dee@example.com $b$, 'it''s eve@example.com', $1);\n"
+    out, _, _ = mask(pg, "sql", sql_dialect="postgres")
+    assert out == "INSERT INTO t VALUES (E'a\\\\user1@example.com', $b$ hi user2@example.com $b$, 'it''s user3@example.com', $1);\n", out
+    out, _, recs = mask("SELECT [ann@example.com] FROM t WHERE c = 'a\\b@x.co';\n", "sql", sql_dialect="sqlite", partial=True)
+    assert out == "SELECT [ann@example.com] FROM t WHERE c = 'a\\user1@example.com';\n", out  # identifiers are not literals
+    assert any("outside a string value" in r.get("reason", "") for r in recs)
+    try:
+        mask("SELECT 1;", "sql")
+        raise AssertionError("sql without dialect accepted")
+    except ValueError as e:
+        assert "--sql-dialect" in str(e)
+
+
+def test_jsonl():
+    src = '{"email": "a@b.co", "n": 1}\nnot json c@d.co\n{"k": "10.0.0.1"}\n'
+    out, summary, recs = mask(src, "jsonl", chunk_size=8)
+    assert out is None and [r["reason"] for r in recs if r["type"] == "unresolved"][0] == "line is not valid JSON"
+    out, summary, _ = mask(src, "jsonl", chunk_size=8, partial=True)
+    assert out == '{"email": "user1@example.com", "n": 1}\nnot json c@d.co\n{"k": "192.0.2.1"}\n', out
+
+
+def test_mask_keys():
+    out, summary, _ = mask('{"bob@example.org": {"ip": "10.0.0.1"}}', "json", mask_keys=True)
+    assert out == '{"user1@example.com": {"ip": "192.0.2.1"}}' and summary["status"] == "complete"
+    out, _, _ = mask("bob@example.org: x\n", "yaml", mask_keys=True)
+    assert out == "user1@example.com: x\n"
+
+
 def test_placeholder_and_locale():
     out, _, _ = mask("ip 10.1.1.1", replace="placeholder")
     assert out == "ip [PII_IPV4]"
@@ -250,10 +298,11 @@ def test_conformance_fixtures():
     assert files
     for f in files:
         fx = json.loads(f.read_text())
-        recs = detect(fx["input"], fx["format"])
+        dialect = fx.get("sql_dialect")
+        recs = detect(fx["input"], fx["format"], sql_dialect=dialect)
         got = [{k: r[k] for k in ("category", "level", "source", "path", "span")} for r in recs if r["type"] == "finding"]
         assert got == fx["findings"], (f.name, got)
-        out, _, _ = mask(fx["input"], fx["format"], replace="placeholder")
+        out, _, _ = mask(fx["input"], fx["format"], replace="placeholder", sql_dialect=dialect)
         assert out == fx["masked"], (f.name, out)
 
 

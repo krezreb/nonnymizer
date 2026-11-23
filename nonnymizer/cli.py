@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from .catalog import Catalog, CatalogError
 from .engine import FORMATS, Config, Engine
+from .layers import SQL_DIALECTS
 from .kev import KevClient, KevError
 
 
@@ -50,6 +51,7 @@ def _parser():
     common.add_argument("--catalog", help="pattern catalog JSON (default: built-in)")
     common.add_argument("--format", default="text", choices=FORMATS)
     common.add_argument("--encoding", default="utf-8")
+    common.add_argument("--sql-dialect", choices=SQL_DIALECTS, help="required with --format sql")
     common.add_argument("--config", help="TOML config with [s1] and [llm] sections (default: ./nonnymizer.toml if present)")
     common.add_argument("--chunk-size", type=_size, default=Config.chunk_size, help="bytes per chunk; k and M suffixes (default 12k)")
     common.add_argument("--back-context", type=int, default=Config.back_context)
@@ -79,6 +81,7 @@ def _parser():
     m.add_argument("--replace", default="synthetic", choices=["synthetic", "placeholder"])
     m.add_argument("--locale", default="en")
     m.add_argument("--partial", action="store_true", help="write output even when findings are unresolved")
+    m.add_argument("--mask-keys", action="store_true", help="also replace PII in JSON and YAML mapping keys")
 
     t = sub.add_parser("train", parents=[common, s1], help="amend the catalog with an S1 model and an LLM")
     t.add_argument("inputs", nargs="*", help="files or directories (default: stdin)")
@@ -130,7 +133,7 @@ def _make_s1(a, conf):
 def _config(a, conf, **extra):
     sc = conf.get("s1", {})
     kw = dict(chunk_size=a.chunk_size, back_context=a.back_context, max_region=a.max_region, max_depth=a.max_depth,
-              max_decoded_factor=a.max_decoded, max_document=a.max_document)
+              max_decoded_factor=a.max_decoded, max_document=a.max_document, sql_dialect=a.sql_dialect)
     tokens = getattr(a, "s1_window", None) or sc.get("window_tokens")
     if tokens:
         kw["s1_window"] = tokens * 4  # ponytail: 4 chars per token for Latin scripts; use the S1 tokenizer if CJK windows run long
@@ -171,7 +174,7 @@ def main(argv=None):
         if a.command == "mask":
             return _mask(a, conf, catalog)
         return _train(a, conf, catalog, s1)
-    except (OSError, ValueError, UnicodeError) as e:  # includes undecodable input and invalid JSON/YAML
+    except (OSError, ValueError, UnicodeError, RuntimeError) as e:  # undecodable input, invalid JSON/YAML, exhausted pools
         _err(f"cannot process input: {e}")
         return 1
 
@@ -196,7 +199,7 @@ def _mask(a, conf, catalog):
     if a.output and a.input and Path(a.output).resolve() == Path(a.input).resolve():
         _err("--output must not overwrite the input file")
         return 1
-    engine = Engine(catalog, None, _config(a, conf, replace=a.replace, locale=a.locale, partial=a.partial))
+    engine = Engine(catalog, None, _config(a, conf, replace=a.replace, locale=a.locale, partial=a.partial, mask_keys=a.mask_keys))
     if a.output:
         out = tempfile.NamedTemporaryFile(dir=Path(a.output).parent, delete=False)
     else:
