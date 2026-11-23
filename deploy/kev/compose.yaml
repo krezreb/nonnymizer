@@ -1,6 +1,6 @@
 # Run on the GPU host (needs the NVIDIA driver and nvidia-container-toolkit):
 #   KEV_API_KEY=$(openssl rand -hex 24) docker compose up -d --build
-# Clients send `Authorization: Bearer $KEV_API_KEY`; nonnymizer reads KEV_API_KEY from its environment.
+# Clients send `Authorization: Bearer $KEV_API_KEY`; nonny reads KEV_API_KEY from its environment.
 services:
   kev:
     build: .

@@ -1,7 +1,7 @@
 """Measure catalog coverage on the Veil synthetic corpus (tests/data/veil).
 
     python tests/veil_eval.py [--catalog patterns.json] [--verbose]
-    python tests/veil_eval.py --dump-inputs DIR    # one file per case, for `nonnymizer train DIR`
+    python tests/veil_eval.py --dump-inputs DIR    # one file per case, for `nonny train DIR`
 
 Protection recall: share of expected values whose every occurrence is covered by findings. Out-of-scope Veil
 categories (credentials, customer identifiers, ...) are counted separately. Preserve violations: findings that

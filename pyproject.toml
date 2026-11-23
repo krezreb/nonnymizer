@@ -14,7 +14,7 @@ dependencies = ["google-re2>=1.1", "pyyaml>=6"]
 bedrock = ["anthropic[bedrock]>=2.13", "boto3"]
 
 [project.scripts]
-nonnymizer = "nonnymizer.cli:main"
+nonny = "nonnymizer.cli:main"
 
 [tool.setuptools]
 packages = ["nonnymizer"]

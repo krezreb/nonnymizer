@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = [sys.executable, "-m", "nonnymizer.cli"]
-RS = [str(ROOT / "rust" / "target" / "release" / "nonnymizer")]
+RS = [str(ROOT / "rust" / "target" / "release" / "nonnyr")]
 
 FIRST = ["ann", "bob", "carla", "dmitri", "eve", "fatou", "günter", "hana", "ivan", "jürgen", "kofi", "léa"]
 DOMAINS = ["example.org", "corp.example", "mail.example.net", "saltmarsh.example"]

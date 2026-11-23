@@ -1,4 +1,4 @@
-//! nonnymizer CLI (Rust). Exit codes: 0 complete, 1 invalid input or failure, 2 unresolved findings.
+//! nonnyr: the Rust nonnymizer CLI. Exit codes: 0 complete, 1 invalid input or failure, 2 unresolved findings.
 
 use nonnymizer::catalog::Catalog;
 use nonnymizer::engine::{format_codec, Config, Engine};
@@ -8,7 +8,7 @@ use std::io::{self, BufWriter, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: nonnymizer {detect|mask|check} [input] [options]
+const USAGE: &str = "usage: nonnyr {detect|mask|check} [input] [options]
 
 common:  --catalog FILE (repeatable)  --credentials  --format text|jsonl|sql|json|yaml  --encoding utf-8  --sql-dialect ansi|postgres|mysql|sqlite
          --chunk-size N[k|M]  --back-context N  --max-region N[k|M]  --max-depth N  --max-decoded N  --max-document N[k|M]
@@ -16,7 +16,7 @@ detect:  --report FILE
 mask:    --output FILE  --report FILE  --replace synthetic|placeholder  --locale en|fr|de  --partial  --mask-keys";
 
 fn err(msg: &str) {
-    eprintln!("nonnymizer: {msg}");
+    eprintln!("nonnyr: {msg}");
 }
 
 fn size(v: &str) -> Result<usize, String> {
@@ -109,7 +109,7 @@ fn input(a: &Args) -> Result<Box<dyn Read>, String> {
 fn tmp_beside(path: &str) -> String {
     let p = Path::new(path);
     let dir = p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    dir.join(format!(".{}.nonnymizer-{}.tmp", p.file_name().and_then(|n| n.to_str()).unwrap_or("out"), std::process::id())).to_string_lossy().into_owned()
+    dir.join(format!(".{}.nonnyr-{}.tmp", p.file_name().and_then(|n| n.to_str()).unwrap_or("out"), std::process::id())).to_string_lossy().into_owned()
 }
 
 fn write_atomic(path: &str, data: &[u8]) -> Result<(), String> {
@@ -140,7 +140,7 @@ fn run(a: Args) -> Result<u8, String> {
             .detect(input(&a)?, fmt, |rec| writeln!(out, "{rec}").map_err(|e| e.to_string()))
             .map_err(|e| format!("cannot process input: {e}"))?;
         out.flush().map_err(|e| e.to_string())?;
-        eprintln!("nonnymizer: {}, {} findings, {} unresolved", summary["status"].as_str().unwrap(), summary["findings"], summary["unresolved"]);
+        eprintln!("nonnyr: {}, {} findings, {} unresolved", summary["status"].as_str().unwrap(), summary["findings"], summary["unresolved"]);
         return Ok(if summary["status"] == "complete" { 0 } else { 2 });
     }
     if let (Some(o), Some(i)) = (a.opts.get("--output"), &a.input) {
@@ -190,7 +190,7 @@ fn run(a: Args) -> Result<u8, String> {
     for w in summary["warnings"].as_array().into_iter().flatten() {
         err(&format!("warning: {}", w.as_str().unwrap_or("")));
     }
-    eprintln!("nonnymizer: {}, {} findings, {} unresolved", summary["status"].as_str().unwrap(), summary["findings"], summary["unresolved"]);
+    eprintln!("nonnyr: {}, {} findings, {} unresolved", summary["status"].as_str().unwrap(), summary["findings"], summary["unresolved"]);
     if summary["output"] == "stopped" {
         err("output stopped at the first unresolved finding (use --partial to override)");
     }

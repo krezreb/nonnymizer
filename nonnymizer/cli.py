@@ -1,4 +1,4 @@
-"""nonnymizer CLI. Exit codes: 0 complete, 1 invalid input or failure, 2 unresolved findings or incomplete coverage."""
+"""nonny: the nonnymizer CLI. Exit codes: 0 complete, 1 invalid input or failure, 2 unresolved findings or incomplete coverage."""
 
 import argparse
 import ipaddress
@@ -30,7 +30,7 @@ def _write_atomic(path, data):
 
 
 def _err(msg):
-    print(f"nonnymizer: {msg}", file=sys.stderr)
+    print(f"nonny: {msg}", file=sys.stderr)
 
 
 def _is_loopback(url):
@@ -44,7 +44,7 @@ def _is_loopback(url):
 
 
 def _parser():
-    p = argparse.ArgumentParser(prog="nonnymizer", description="Find PII in nested encodings and mask it with synthetic values.")
+    p = argparse.ArgumentParser(prog="nonny", description="Find PII in nested encodings and mask it with synthetic values.")
     sub = p.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)

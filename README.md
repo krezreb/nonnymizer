@@ -3,7 +3,7 @@
 nonnymizer finds personal data (email and IP addresses, phone numbers, dates of birth, payment card numbers, IBANs, person names, postal addresses) and, optionally, credentials (passwords, API keys, tokens, private keys) in logs, stack traces, JSON, JSON Lines, YAML, and SQL dumps, including data hidden inside nested encodings such as a URL-encoded string in a stack trace or JSON inside a Base64 block in a YAML file. It reports where the data is, or replaces it with realistic synthetic values and re-encodes every layer, so the output keeps its format.
 
 ```console
-$ echo 'GET /login?user=alice%40example.com from 198.51.100.7' | nonnymizer mask
+$ echo 'GET /login?user=alice%40example.com from 198.51.100.7' | nonny mask
 GET /login?user=user1%40example.com from 198.0.0.1
 ```
 
@@ -19,8 +19,8 @@ Detection is driven by a **pattern catalog**: a JSON file of regular expressions
 
 There are two implementations that produce identical results:
 
-- **Python** (`nonnymizer/`): all three modes.
-- **Rust** (`rust/`): `detect`, `mask`, and `check`, about 10–60 times faster. No S1 backend and no `train`.
+- **Python** (`nonnymizer/`), command `nonny`: all three modes.
+- **Rust** (`rust/`), command `nonnyr`: `detect`, `mask`, and `check`, about 10–60 times faster. No S1 backend and no `train`.
 
 ## Installation
 
@@ -29,7 +29,7 @@ There are two implementations that produce identical results:
 Requires Python 3.11 or later. From a checkout:
 
 ```bash
-pipx install .                               # installs the `nonnymizer` command
+pipx install .                               # installs the `nonny` command
 pipx install '.[bedrock]'                    # with the AWS Bedrock backends used by train mode
 pipx inject nonnymizer 'anthropic[bedrock]'  # add the Bedrock backends to an existing install
 pipx install --force .                       # reinstall after pulling changes
@@ -38,7 +38,7 @@ pipx install --editable .                    # development: the command runs the
 
 ### Rust CLI
 
-The Rust CLI (`rust/`) has the same `detect`, `mask`, and `check` commands, options, and output as the Python CLI, and is about 10–60 times faster. It builds to a single binary that needs only the standard system libraries (libc, libgcc) at run time.
+The Rust CLI, `nonnyr` (`rust/`), has the same `detect`, `mask`, and `check` commands, options, and output as the Python CLI, and is about 10–60 times faster. It builds to a single binary that needs only the standard system libraries (libc, libgcc) at run time.
 
 **Requirements:** Rust 1.82 or later with Cargo, for example from [rustup](https://rustup.rs/). The first build downloads crates from crates.io.
 
@@ -46,30 +46,25 @@ The Rust CLI (`rust/`) has the same `detect`, `mask`, and `check` commands, opti
 
 ```bash
 cargo build --release --manifest-path rust/Cargo.toml
-# binary: rust/target/release/nonnymizer
+# binary: rust/target/release/nonnyr
 ```
 
 **Run without installing:**
 
 ```bash
-rust/target/release/nonnymizer mask app.log --output masked.log
+rust/target/release/nonnyr mask app.log --output masked.log
 cargo run --release --manifest-path rust/Cargo.toml -- detect app.log --credentials   # builds first if needed
 ```
 
 **Install:**
 
 ```bash
-cargo install --locked --path rust              # puts `nonnymizer` in ~/.cargo/bin (make sure it is on PATH)
+cargo install --locked --path rust              # puts `nonnyr` in ~/.cargo/bin (make sure it is on PATH)
 cargo install --locked --path rust --force      # reinstall after pulling changes
-cargo uninstall nonnymizer
+cargo uninstall nonnymizer                      # uninstall takes the package name
 ```
 
-The Python and Rust CLIs are both called `nonnymizer`; whichever comes first on `PATH` wins. To keep both, install the Rust one under another name:
-
-```bash
-cargo install --locked --path rust --root ~/.local/nonnymizer-rs
-ln -s ~/.local/nonnymizer-rs/bin/nonnymizer ~/.local/bin/nonnymizer-rs
-```
+The Rust command is `nonnyr` and the Python command is `nonny`, so both can be installed side by side. Every `nonny` example in this README works with `nonnyr` too, except `train` and the S1 options.
 
 **Test:**
 
@@ -93,19 +88,19 @@ cd deploy/kev
 KEV_API_KEY=$(openssl rand -hex 24) docker compose up -d --build
 ```
 
-nonnymizer reads `KEV_API_KEY` from its environment and sends it as a bearer token.
+nonny reads `KEV_API_KEY` from its environment and sends it as a bearer token.
 
 ## Usage
 
 ### Mask
 
 ```bash
-nonnymizer mask app.log --output masked.log
-cat app.log | nonnymizer mask > masked.log
-nonnymizer mask config.yaml --format yaml --output masked.yaml
-nonnymizer mask events.jsonl --format jsonl --mask-keys > masked.jsonl
-nonnymizer mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
-nonnymizer mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ... instead of synthetic values
+nonny mask app.log --output masked.log
+cat app.log | nonny mask > masked.log
+nonny mask config.yaml --format yaml --output masked.yaml
+nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
+nonny mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
+nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ... instead of synthetic values
 ```
 
 - Replacements are consistent within a run: the same value always gets the same replacement, across chunks and encoding layers.
@@ -117,7 +112,7 @@ nonnymizer mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADD
 ### Detect
 
 ```console
-$ echo 'GET /login?user=alice%40example.com from 198.51.100.7' | nonnymizer detect
+$ echo 'GET /login?user=alice%40example.com from 198.51.100.7' | nonny detect
 {"type": "finding", "category": "email", "pattern": "email.basic", "level": 1, "source": [16, 35], "path": [{"codec": "url", "range": [4, 35]}], "span": [12, 29]}
 {"type": "finding", "category": "ipv4", "pattern": "ip.v4", "level": 0, "source": [41, 53], "path": [], "span": [41, 53]}
 {"type": "summary", "status": "complete", "findings": 2, "unresolved": 0, "warnings": [...]}
@@ -128,8 +123,8 @@ Each finding gives its category, the pattern that matched, the encoding level (0
 With an S1 backend, detect also asks the model whether PII remains after the catalog's matches are masked, and reports positive windows as unresolved:
 
 ```bash
-nonnymizer detect app.log --s1 http --s1-url http://127.0.0.1:8009 --report findings.jsonl
-nonnymizer detect app.log --s1 http --s1-localize        # experimental: let the S1 model locate names and addresses
+nonny detect app.log --s1 http --s1-url http://127.0.0.1:8009 --report findings.jsonl
+nonny detect app.log --s1 http --s1-localize        # experimental: let the S1 model locate names and addresses
 ```
 
 ### Train
@@ -137,7 +132,7 @@ nonnymizer detect app.log --s1 http --s1-localize        # experimental: let the
 Train mode needs test data, an S1 backend, and an LLM on AWS Bedrock (credentials from the standard AWS credential chain). Use it on test data only: windows that still look like they contain PII are sent to the S1 model, and masked windows are sent to the LLM.
 
 ```bash
-nonnymizer train tests/corpus/ --catalog patterns.json --out patterns.next.json \
+nonny train tests/corpus/ --catalog patterns.json --out patterns.next.json \
     --s1 http --llm-region eu-west-1 --allow-remote --report training.json
 git diff --no-index patterns.json patterns.next.json     # review the amendments before using them
 ```
@@ -148,7 +143,7 @@ To train on the Veil test corpus, write its inputs to files first:
 
 ```bash
 python tests/veil_eval.py --dump-inputs .venv/veil-inputs
-nonnymizer train .venv/veil-inputs --out patterns.next.json --s1 http --llm-region eu-west-1 --allow-remote
+nonny train .venv/veil-inputs --out patterns.next.json --s1 http --llm-region eu-west-1 --allow-remote
 ```
 
 ### Configuration file
@@ -182,7 +177,7 @@ allow_remote = true              # required for Bedrock; nothing is sent to a re
 
 Nested encodings detected in every format: JSON strings, Base64 (including multi-line blocks and JWT segments), URL encoding, and HTML entities, up to `--max-depth` levels (default 4).
 
-Useful options: `--chunk-size` (default `12k`), `--max-region` (how far a chunk may grow to finish a statement, line, or encoded block; default `1M`), `--encoding` (default `utf-8`; the Rust CLI reads UTF-8 only), `--locale en|fr|de` for synthetic names and addresses. Run `nonnymizer <mode> --help` for the full list.
+Useful options: `--chunk-size` (default `12k`), `--max-region` (how far a chunk may grow to finish a statement, line, or encoded block; default `1M`), `--encoding` (default `utf-8`; the Rust CLI reads UTF-8 only), `--locale en|fr|de` for synthetic names and addresses. Run `nonny <mode> --help` (or `nonnyr <mode> --help`) for the full list.
 
 ### Exit codes
 
@@ -271,18 +266,18 @@ Variables taken from the original (`{local}`, `{domain}`, `{o1}`–`{o4}`) get t
 `--credentials` adds the built-in credential catalog (`nonnymizer/credentials.json`) to whichever catalogs are loaded:
 
 ```bash
-nonnymizer mask app.log --credentials --output masked.log
-nonnymizer detect config.php --credentials
+nonny mask app.log --credentials --output masked.log
+nonny detect config.php --credentials
 ```
 
 It finds values next to fields such as `password`, `db_password`, `client_secret`, `api_key`, `resetToken`, `PHPSESSID` or `salt` (in JSON, YAML, PHP arrays, environment variables and shell-escaped text), `Bearer` tokens, JWTs, AWS access keys, GitHub, Stripe, Slack and SendGrid tokens, Slack webhook URLs, Google OAuth client secrets, database connection URIs with a password, PEM private keys, bcrypt hashes, and `mysql -pPASSWORD`. Values that are already masked (`***`, `[REDACTED]`, `XXXXXX`) are kept. Credentials are always replaced with `__CREDENTIAL__`, also in synthetic mode. When a credential contains encoded data (for example a JWT whose payload holds an email address), the whole credential is replaced in one piece.
 
 ### Pattern catalog and allowlist
 
-The built-in catalog is `nonnymizer/patterns.json`. Use your own with `--catalog FILE`, and check it with `nonnymizer check --catalog FILE`, which validates the schema and runs every pattern's examples. Repeat `--catalog` to combine catalogs, for example the built-in one plus your organization's patterns: categories and patterns are merged in order, allowlists are joined, and later replacement templates win. A pattern id that appears twice must have the same definition.
+The built-in catalog is `nonnymizer/patterns.json`. Use your own with `--catalog FILE`, and check it with `nonny check --catalog FILE`, which validates the schema and runs every pattern's examples. Repeat `--catalog` to combine catalogs, for example the built-in one plus your organization's patterns: categories and patterns are merged in order, allowlists are joined, and later replacement templates win. A pattern id that appears twice must have the same definition.
 
 ```bash
-nonnymizer mask app.log --catalog nonnymizer/patterns.json --catalog ours.json --credentials
+nonny mask app.log --catalog nonnymizer/patterns.json --catalog ours.json --credentials
 ```
 
 Patterns use the regex syntax shared by RE2 and Rust's `regex` crate: no lookaround or backreferences, and `\w`, `\d`, `\s`, `\b` are ASCII-only (use `\p{L}` and `\p{N}` for any script). A named group `(?P<pii>...)` marks the part to replace when a pattern needs surrounding context.
@@ -323,7 +318,7 @@ python3 -m venv .venv
 | - | - |
 | `.venv/bin/python -m pytest tests` (or `.venv/bin/python tests/test_nonnymizer.py`) | Python unit tests, including the shared conformance fixtures. No S1 server or LLM needed: fakes stand in for them. |
 | `cargo test --release --manifest-path rust/Cargo.toml` | Rust tests: the same conformance fixtures, catalog examples, regex conversion. |
-| `.venv/bin/nonnymizer check` | The built-in catalog's examples. |
+| `.venv/bin/nonny check` | The built-in catalog's examples. |
 | `.venv/bin/python tests/veil_eval.py [--catalog FILE] [--credentials] [--verbose]` | Coverage on the synthetic Veil corpus (`tests/data/veil/`): share of expected values found per category, and values wrongly masked. With `--credentials`, Veil's credential and secret labels are scored too. |
 | `.venv/bin/python tests/compare_impls.py [--scale 1.0] [--chunk-size 12k]` | Python and Rust parity and speed. Generates inputs for every format, runs both CLIs, and fails unless masked output and findings are identical. Build the Rust binary first. |
 

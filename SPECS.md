@@ -428,7 +428,7 @@ training = engine.train(stream)          # training.catalog, training.report
 
 The engine takes binary streams, not whole strings, because processing is chunked. Format adapters, codecs, the chunked reader, detectors, S1 and LLM adapters, span resolution, and replacement providers are separate modules that can be tested independently.
 
-Install the CLI with [pipx](https://pipx.pypa.io/), which gives it an isolated environment and puts `nonnymizer` on `PATH`:
+Install the CLI with [pipx](https://pipx.pypa.io/), which gives it an isolated environment and puts the `nonny` command on `PATH`:
 
 ```bash
 pipx install .                               # from a checkout
@@ -438,23 +438,23 @@ pipx install --force .                       # reinstall after pulling changes
 pipx install --editable .                    # development: the CLI runs the checkout's code
 ```
 
-The Rust CLI has the same commands except `train`:
+The Rust CLI, `nonnyr`, has the same commands except `train`:
 
 ```bash
-cargo install --path rust                    # puts the Rust `nonnymizer` on PATH (~/.cargo/bin)
+cargo install --locked --path rust           # puts `nonnyr` on PATH (~/.cargo/bin)
 cargo build --release --manifest-path rust/Cargo.toml && cargo test --release --manifest-path rust/Cargo.toml
 ```
 
 ```bash
-nonnymizer detect app.log --catalog patterns.json --report findings.jsonl
-nonnymizer detect input.yaml --format yaml --catalog patterns.json --s1 http
-nonnymizer train tests/corpus/ --catalog patterns.json --out patterns.next.json --config nonnymizer.toml
-cat app.log | nonnymizer mask --catalog patterns.json > masked.log
-nonnymizer mask dump.sql --format sql --sql-dialect mysql --catalog patterns.json --output masked.sql
-nonnymizer mask events.jsonl --format jsonl --mask-keys > masked.jsonl
+nonny detect app.log --catalog patterns.json --report findings.jsonl
+nonny detect input.yaml --format yaml --catalog patterns.json --s1 http
+nonny train tests/corpus/ --catalog patterns.json --out patterns.next.json --config nonnymizer.toml
+cat app.log | nonny mask --catalog patterns.json > masked.log
+nonny mask dump.sql --format sql --sql-dialect mysql --catalog patterns.json --output masked.sql
+nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
 ```
 
-Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonnymizer check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
+Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonny check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
 
 Exit codes: 0 for completed processing, 1 for invalid input or processing failure, 2 for unresolved findings or incomplete coverage. Detect does not fail merely because PII was found. Train returns 2 if unresolved windows remain.
 
@@ -508,7 +508,7 @@ Measure cold start separately from warm processing. Run at least three repetitio
 
 Report attempted volume, completed volume, partial results, and failures separately. Never inflate throughput by skipping unresolved records or relaxing quality thresholds without disclosure.
 
-Deliver a repeatable command (`nonnymizer benchmark --config benchmark.toml --report benchmark.json`), an environment manifest, raw machine-readable results, and a quality-versus-throughput comparison. Repeat after each new format, codec, or implementation language, and keep the selected baseline for regression detection.
+Deliver a repeatable command (`nonny benchmark --config benchmark.toml --report benchmark.json`), an environment manifest, raw machine-readable results, and a quality-versus-throughput comparison. Repeat after each new format, codec, or implementation language, and keep the selected baseline for regression detection.
 
 ## Delivery stages and open decisions
 
