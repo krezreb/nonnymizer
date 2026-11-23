@@ -214,6 +214,44 @@ def test_replacement_templates():
             assert why in str(err), err
 
 
+def test_more_pii_categories():
+    src = ("phone: 020 7946 0133, call +44 20 7946 0133 2026; dob: 1984-02-29; created 1984-02-29; "
+           "card 4111 1111 1111 1111 order 4111111111111112; IBAN GB82 WEST 1234 5698 7654 32")
+    recs = detect(src)
+    found = [(r["category"], src.encode()[r["source"][0]:r["source"][1]].decode()) for r in recs if r["type"] == "finding"]
+    assert found == [("phone_number", "020 7946 0133"), ("phone_number", "+44 20 7946 0133"), ("date_of_birth", "1984-02-29"),
+                     ("payment_card", "4111 1111 1111 1111"), ("iban", "GB82 WEST 1234 5698 7654 32")], found
+    out, _, _ = mask(src)
+    assert out == ("phone: 000 0000 0001, call +44 00 0000 0002 2026; dob: 1970-01-01; created 1984-02-29; "
+                   "card 0000 0000 0000 0018 order 4111111111111112; IBAN GB79 WEST 0000 0000 0000 01"), out
+    from nonnymizer.catalog import iban_ok
+    assert iban_ok("GB79 WEST 0000 0000 0000 01")
+    out, _, _ = mask("dob 07/11/1990 and dob 31/12/1990", replace="placeholder")
+    assert out == "dob __DATE_OF_BIRTH__ and dob __DATE_OF_BIRTH__"
+
+
+def test_credentials_opt_in():
+    src = ('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjYXJvbEBleGFtcGxlLm5ldCJ9.c2ln\n'
+           '{"password": "Correct-Horse-1", "token": "[REDACTED]", "db": "postgresql://app:s3cr3t-pw@db.internal/x"}\n'
+           'key AKIAIOSFODNN7EXAMPLE pw: ******\n')
+    out, _, _ = mask(src)  # without --credentials only the email inside the JWT is PII
+    assert "Correct-Horse-1" in out and "AKIAIOSFODNN7EXAMPLE" in out and "carol@example.net" not in base64.urlsafe_b64decode(out.split(".")[1] + "==").decode()
+    e = Engine(Catalog.load(credentials=True))
+    out, summary = e.mask_text(src)
+    assert summary["status"] == "complete", e.records
+    assert out == ('Authorization: Bearer __CREDENTIAL__\n'
+                   '{"password": "__CREDENTIAL__", "token": "[REDACTED]", "db": "__CREDENTIAL__"}\n'
+                   'key __CREDENTIAL__ pw: ******\n'), out
+    assert [r["level"] for r in e.records if r["type"] == "finding"][0] == 0  # the whole JWT, not its decoded parts
+    from nonnymizer.catalog import merge
+    try:
+        Catalog(merge([json.loads(Catalog.load().dumps()), {"categories": ["email"], "patterns": [dict(json.loads(Catalog.load().dumps())["patterns"][0], regex="x+@y")]}]))
+        raise AssertionError("conflicting duplicate accepted")
+    except CatalogError as err:
+        assert "defined differently" in str(err)
+    assert main(["check", "--credentials"]) == 0
+
+
 def test_placeholder_and_locale():
     out, _, _ = mask("ip 10.1.1.1", replace="placeholder")
     assert out == "ip __IP4_ADDRESS__"
@@ -309,7 +347,8 @@ def test_train_loop():
     assert r["s1_positive_raw"] == 2 and r["resolved_by_amendment"] == 1 and r["covered_by_catalog"] == 1, r
     assert r["llm_calls"] == 2 and "rejected" in llm.seen[1] and "Ada Lovelace" in llm.seen[0] and "10.0.0.1" not in llm.seen[0]
     assert t.catalog.get("person_name.login").data["provenance"]["source"] == "llm"
-    assert json.loads(t.catalog.dumps())["patterns"][-1]["id"] == "person_name.login"  # sorted by id
+    ids = [p["id"] for p in json.loads(t.catalog.dumps())["patterns"]]
+    assert "person_name.login" in ids and ids == sorted(ids)  # written sorted by id
 
 
 def test_cli_mask_and_detect(tmp=None):
@@ -331,10 +370,11 @@ def test_conformance_fixtures():
     for f in files:
         fx = json.loads(f.read_text())
         dialect = fx.get("sql_dialect")
-        recs = detect(fx["input"], fx["format"], sql_dialect=dialect)
+        cat = Catalog.load(credentials=fx.get("credentials", False))
+        recs = list(Engine(cat, config=Config(sql_dialect=dialect)).detect(io.BytesIO(fx["input"].encode()), fx["format"]))
         got = [{k: r[k] for k in ("category", "level", "source", "path", "span")} for r in recs if r["type"] == "finding"]
         assert got == fx["findings"], (f.name, got)
-        out, _, _ = mask(fx["input"], fx["format"], replace="placeholder", sql_dialect=dialect)
+        out, _ = Engine(Catalog.load(credentials=fx.get("credentials", False)), config=Config(sql_dialect=dialect)).mask_text(fx["input"], fx["format"], replace="placeholder")
         assert out == fx["masked"], (f.name, out)
 
 

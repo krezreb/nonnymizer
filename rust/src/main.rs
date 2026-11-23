@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: nonnymizer {detect|mask|check} [input] [options]
 
-common:  --catalog FILE  --format text|jsonl|sql|json|yaml  --encoding utf-8  --sql-dialect ansi|postgres|mysql|sqlite
+common:  --catalog FILE (repeatable)  --credentials  --format text|jsonl|sql|json|yaml  --encoding utf-8  --sql-dialect ansi|postgres|mysql|sqlite
          --chunk-size N[k|M]  --back-context N  --max-region N[k|M]  --max-depth N  --max-decoded N  --max-document N[k|M]
 detect:  --report FILE
 mask:    --output FILE  --report FILE  --replace synthetic|placeholder  --locale en|fr|de  --partial  --mask-keys";
@@ -32,6 +32,7 @@ struct Args {
     command: String,
     input: Option<String>,
     opts: std::collections::HashMap<String, String>,
+    catalogs: Vec<String>,
     flags: std::collections::HashSet<String>,
 }
 
@@ -41,9 +42,9 @@ fn parse(argv: Vec<String>) -> Result<Args, String> {
     if !["detect", "mask", "check"].contains(&command.as_str()) {
         return Err(USAGE.into());
     }
-    let (mut input, mut opts, mut flags) = (None, std::collections::HashMap::new(), std::collections::HashSet::new());
+    let (mut input, mut opts, mut flags, mut catalogs) = (None, std::collections::HashMap::new(), std::collections::HashSet::new(), vec![]);
     let with_value = ["--catalog", "--format", "--encoding", "--sql-dialect", "--chunk-size", "--back-context", "--max-region", "--max-depth", "--max-decoded", "--max-document", "--report", "--output", "--replace", "--locale"];
-    let bools = ["--partial", "--mask-keys"];
+    let bools = ["--partial", "--mask-keys", "--credentials"];
     while let Some(a) = it.next() {
         let (k, inline) = match a.split_once('=') {
             Some((k, v)) if k.starts_with("--") => (k.to_string(), Some(v.to_string())),
@@ -54,7 +55,11 @@ fn parse(argv: Vec<String>) -> Result<Args, String> {
                 Some(v) => v,
                 None => it.next().ok_or(format!("{k} needs a value"))?,
             };
-            opts.insert(k, v);
+            if k == "--catalog" {
+                catalogs.push(v);
+            } else {
+                opts.insert(k, v);
+            }
         } else if bools.contains(&k.as_str()) {
             flags.insert(k);
         } else if k == "-h" || k == "--help" {
@@ -67,7 +72,7 @@ fn parse(argv: Vec<String>) -> Result<Args, String> {
             return Err(format!("unexpected argument {a:?}"));
         }
     }
-    Ok(Args { command, input, opts, flags })
+    Ok(Args { command, input, opts, flags, catalogs })
 }
 
 fn config(a: &Args) -> Result<Config, String> {
@@ -114,7 +119,7 @@ fn write_atomic(path: &str, data: &[u8]) -> Result<(), String> {
 }
 
 fn run(a: Args) -> Result<u8, String> {
-    let catalog = Catalog::load(a.opts.get("--catalog").map(String::as_str)).map_err(|e| format!("cannot load catalog: {e}"))?;
+    let catalog = Catalog::load_all(&a.catalogs, a.flags.contains("--credentials")).map_err(|e| format!("cannot load catalog: {e}"))?;
     if a.command == "check" {
         let errs = catalog.check_examples();
         for e in &errs {

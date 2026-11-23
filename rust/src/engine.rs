@@ -66,6 +66,7 @@ pub struct Finding {
     pub end: usize,
     pub src: (usize, usize),
     pub straddle: bool,
+    pub covers: bool, // contains whole encoded regions and replaces them in one piece
 }
 
 #[derive(Clone, Debug)]
@@ -240,6 +241,15 @@ impl Replacer {
                 }
             }
             "nhex" => format!("{v:x}"),
+            "digits" => digits(category, value, v)?,
+            "date" => {
+                let (k, year) = (i % 12 + 1, 1970 + i / 12);
+                if year > 2069 {
+                    return Err(exhausted());
+                }
+                let re = regex::Regex::new("[0-9]+").unwrap();
+                re.replace_all(value, |c: &regex::Captures| if c[0].len() == 4 { year.to_string() } else { format!("{:0w$}", k, w = c[0].len()) }).into_owned()
+            }
             "first" => single(l.firsts, i),
             "last" => single(l.lasts, i),
             "full" => {
@@ -268,6 +278,50 @@ impl Replacer {
             }
         })
     }
+}
+
+/// The original's shape with its digits replaced by a counter (see engine.py _digits).
+fn digits(category: &str, value: &str, v: usize) -> Result<String, String> {
+    let mut chars: Vec<char> = value.chars().collect();
+    let pos: Vec<usize> = chars.iter().enumerate().filter(|(_, c)| c.is_ascii_digit()).map(|(k, _)| k).collect();
+    let mut keep = 0;
+    if category == "phone_number" {
+        if let Some(rest) = value.strip_prefix('+') {
+            let run = rest.chars().take_while(char::is_ascii_digit).count();
+            keep = if run <= 3 { run } else { 2 };
+        } else if value.trim_start_matches('(').starts_with('0') {
+            keep = 1;
+        }
+    }
+    if category == "iban" {
+        keep = 2;
+    }
+    let end = if category == "payment_card" { pos.len().saturating_sub(1) } else { pos.len() };
+    let slots = &pos[keep.min(end)..end];
+    if slots.len() < 20 && v as u128 >= 10u128.pow(slots.len() as u32) {
+        return Err(format!("synthetic {category} pool exhausted"));
+    }
+    let fill = format!("{:0w$}", v, w = slots.len());
+    for (k, d) in slots.iter().zip(fill.chars()) {
+        chars[*k] = d;
+    }
+    if category == "payment_card" && !pos.is_empty() {
+        let body: Vec<u8> = pos[..pos.len() - 1].iter().map(|&k| chars[k] as u8).collect();
+        let last = (0..10u8).find(|&c| {
+            let mut all = body.clone();
+            all.push(b'0' + c);
+            crate::catalog::luhn_ok(&all)
+        });
+        chars[*pos.last().unwrap()] = (b'0' + last.unwrap()) as char;
+    }
+    if category == "iban" && pos.len() >= 2 {
+        let raw: String = chars.iter().filter(|&&c| c != ' ').collect();
+        let check = 98 - crate::catalog::iban_mod97(raw[4..].chars().chain(raw[..2].chars()).chain("00".chars()));
+        let cs = format!("{check:02}");
+        chars[pos[0]] = cs.as_bytes()[0] as char;
+        chars[pos[1]] = cs.as_bytes()[1] as char;
+    }
+    Ok(chars.into_iter().collect())
 }
 
 fn original(category: &str, value: &str) -> HashMap<String, String> {
@@ -461,7 +515,7 @@ impl Engine {
                 spans.clear();
                 p.find_iter(text, &mut spans);
                 for &(s, e) in &spans {
-                    cands.push(Finding { category: cat_index[p.category.as_str()], pattern: pi, node: n, start: s, end: e, src: (0, 0), straddle: false });
+                    cands.push(Finding { category: cat_index[p.category.as_str()], pattern: pi, node: n, start: s, end: e, src: (0, 0), straddle: false, covers: false });
                 }
             }
             if cands.len() > before {
@@ -500,6 +554,10 @@ impl Engine {
         }
         let inner: Vec<(usize, usize)> = findings.iter().filter(|f| !f.straddle).map(|f| f.src).collect();
         findings.retain(|f| !(f.straddle && inner.iter().any(|&(a, b)| a < f.src.1 && f.src.0 < b)));
+        let covering: Vec<(usize, (usize, usize))> = findings.iter().filter(|f| f.covers).map(|f| (f.node, f.src)).collect();
+        if !covering.is_empty() {
+            findings.retain(|f| f.covers || !covering.iter().any(|&(n, (a, b))| n != f.node && a <= f.src.0 && f.src.1 <= b));
+        }
         findings.sort_by_key(|f| f.src);
         let unresolved = notes
             .into_iter()
@@ -830,21 +888,30 @@ fn push_down(tree: &Tree, f: &mut Finding) {
     loop {
         let kids = &tree.nodes[node].children;
         let i = kids.partition_point(|&c| tree.nodes[c].start <= s).saturating_sub(1);
-        let hit = kids[i.min(kids.len())..].iter().take(2).copied().find(|&c| tree.nodes[c].start < e && s < tree.nodes[c].end);
-        let Some(h) = hit else { break };
-        let ch = &tree.nodes[h];
-        let m = if ch.start <= s && e <= ch.end { ch.from_parent(s, e) } else { None };
-        match m {
-            None => {
-                f.straddle = true;
-                break;
-            }
-            Some((a, b)) => {
-                node = h;
-                s = a;
-                e = b;
+        let hits: Vec<usize> = kids[i.min(kids.len())..].iter().copied().take_while(|&c| tree.nodes[c].start < e).filter(|&c| s < tree.nodes[c].end).collect();
+        if hits.is_empty() {
+            break;
+        }
+        if hits.len() == 1 && tree.nodes[hits[0]].start <= s && e <= tree.nodes[hits[0]].end {
+            match tree.nodes[hits[0]].from_parent(s, e) {
+                None => {
+                    f.straddle = true;
+                    break;
+                }
+                Some((a, b)) => {
+                    node = hits[0];
+                    s = a;
+                    e = b;
+                    continue;
+                }
             }
         }
+        if hits.iter().all(|&c| s <= tree.nodes[c].start && tree.nodes[c].end <= e) {
+            f.covers = true; // e.g. a whole JWT: replaced at this level, its decoded segments with it
+        } else {
+            f.straddle = true;
+        }
+        break;
     }
     f.node = node;
     f.start = s;

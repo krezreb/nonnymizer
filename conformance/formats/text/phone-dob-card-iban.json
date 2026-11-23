@@ -1,0 +1,72 @@
+{
+  "format": "text",
+  "input": "Contact: phone: 020 7946 0133 or +64 21 555 0182 2026\ndob: 1984-02-29, created 1984-02-29\ncard 4111 1111 1111 1111 exp 11/2030\nIBAN GB82 WEST 1234 5698 7654 32\n",
+  "findings": [
+    {
+      "category": "phone_number",
+      "level": 0,
+      "source": [
+        16,
+        29
+      ],
+      "path": [],
+      "span": [
+        16,
+        29
+      ]
+    },
+    {
+      "category": "phone_number",
+      "level": 0,
+      "source": [
+        33,
+        53
+      ],
+      "path": [],
+      "span": [
+        33,
+        53
+      ]
+    },
+    {
+      "category": "date_of_birth",
+      "level": 0,
+      "source": [
+        59,
+        69
+      ],
+      "path": [],
+      "span": [
+        59,
+        69
+      ]
+    },
+    {
+      "category": "payment_card",
+      "level": 0,
+      "source": [
+        95,
+        114
+      ],
+      "path": [],
+      "span": [
+        95,
+        114
+      ]
+    },
+    {
+      "category": "iban",
+      "level": 0,
+      "source": [
+        132,
+        159
+      ],
+      "path": [],
+      "span": [
+        132,
+        159
+      ]
+    }
+  ],
+  "masked": "Contact: phone: __PHONE_NUMBER__ or __PHONE_NUMBER__\ndob: __DATE_OF_BIRTH__, created 1984-02-29\ncard __PAYMENT_CARD__ exp 11/2030\nIBAN __IBAN__\n"
+}

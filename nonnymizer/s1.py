@@ -16,6 +16,11 @@ DESCRIPTIONS = {
     "first_name": "a person's first name",
     "last_name": "a person's last name",
     "postal_address": "a postal address",
+    "phone_number": "a phone number",
+    "date_of_birth": "a date of birth",
+    "payment_card": "a payment card number",
+    "iban": "a bank account number (IBAN)",
+    "credential": "a password, API key, access token, private key or other credential",
 }
 _TARGET = {"person_name": "a person's full name", "postal_address": "a complete postal address"}
 PLACEHOLDER_NOTE = "Tokens such as [PII_EMAIL] are placeholders for data that was already removed; they are not personal data."

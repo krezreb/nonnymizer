@@ -16,6 +16,7 @@ import re2
 _PKG = files(__package__)
 SCHEMA = json.loads(_PKG.joinpath("catalog.schema.json").read_text())
 DEFAULT_PATH = _PKG.joinpath("patterns.json")
+CREDENTIALS_PATH = _PKG.joinpath("credentials.json")
 
 
 class CatalogError(ValueError):
@@ -64,7 +65,85 @@ def _ipv6(text, s, e):
     return None
 
 
-VALIDATORS = {"email": _email, "ipv4": _ipv4, "ipv6": _ipv6}
+def _boundary(text, s, e, extra=""):
+    before, after = text[s - 1:s], text[e:e + 1]
+    return not ((before and (before.isalnum() or before in extra)) or (after and (after.isalnum() or after in extra)))
+
+
+def _shorter(text, s, e, ok, seps=" .-"):
+    """Try the full span, then drop trailing groups (at separators) up to three times."""
+    for _ in range(4):
+        if e <= s:
+            return None
+        if ok(text[s:e], e):
+            return e
+        cut = max(text.rfind(c, s, e) for c in seps)
+        if cut <= s:
+            return None
+        e = cut
+        while e > s and text[e - 1] in seps:
+            e -= 1
+    return None
+
+
+def _phone(text, s, e):
+    if not _boundary(text, s, e, "+"):
+        return None
+    return _shorter(text, s, e, lambda v, end: 8 <= sum(c.isdigit() for c in v) <= 15 and _boundary(text, s, end, "+"))
+
+
+def _luhn_ok(digits):
+    total = 0
+    for k, d in enumerate(reversed(digits)):
+        d = int(d)
+        if k % 2:
+            d = d * 2 - 9 if d > 4 else d * 2
+        total += d
+    return total % 10 == 0
+
+
+def _luhn(text, s, e):
+    if not _boundary(text, s, e, "-."):
+        return None
+    digits = [c for c in text[s:e] if c.isdigit()]
+    if not 13 <= len(digits) <= 19 or len(set(digits)) == 1 or not _luhn_ok(digits):
+        return None
+    return e
+
+
+def iban_ok(value):
+    v = value.replace(" ", "")
+    if not (15 <= len(v) <= 34 and v[:2].isalpha() and v[2:4].isdigit() and v.isalnum() and v.isascii()):
+        return False
+    return int("".join(str(int(c, 36)) for c in v[4:] + v[:4])) % 97 == 1
+
+
+def _iban(text, s, e):
+    if not _boundary(text, s, e):
+        return None
+    return _shorter(text, s, e, lambda v, end: iban_ok(v) and _boundary(text, s, end), " ")
+
+
+def _date(text, s, e):
+    import datetime
+    parts = re.split(r"[./-]", text[s:e])
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    if len(parts[0]) == 4:
+        cands = [(parts[0], parts[1], parts[2])]
+    else:
+        cands = [(parts[2], parts[1], parts[0]), (parts[2], parts[0], parts[1])]  # D/M/Y or M/D/Y
+    for y, m, d in cands:
+        try:
+            if 1900 <= int(y) <= 2100:
+                datetime.date(int(y), int(m), int(d))
+                return e
+        except ValueError:
+            pass
+    return None
+
+
+VALIDATORS = {"email": _email, "ipv4": _ipv4, "ipv6": _ipv6, "phone": _phone, "luhn": _luhn, "iban": _iban, "date": _date}
 
 
 # --- minimal JSON Schema interpreter for the keywords catalog.schema.json uses ---
@@ -118,6 +197,10 @@ SYNTHETIC_VARS = {
     "first_name": {"first"},
     "last_name": {"last"},
     "postal_address": {"address", "number", "street", "city"},
+    "phone_number": {"digits"},
+    "date_of_birth": {"date"},
+    "payment_card": {"digits"},
+    "iban": {"digits"},
 }
 # variables taken from the original value; a template's counter runs separately for each combination of them
 ORIGINAL_VARS = {"local", "domain", "o1", "o2", "o3", "o4"}
@@ -243,9 +326,15 @@ class Catalog:
         return check
 
     @classmethod
-    def load(cls, path=None):
-        with open(path or DEFAULT_PATH, encoding="utf-8") as f:
-            return cls(json.load(f))
+    def load(cls, path=None, credentials=False):
+        """Load one catalog or merge several. No path: the built-in catalog. credentials: add the opt-in credential catalog."""
+        paths = [path] if isinstance(path, (str, type(DEFAULT_PATH))) else list(path or [])
+        paths = (paths or [DEFAULT_PATH]) + ([CREDENTIALS_PATH] if credentials else [])
+        datas = []
+        for p in paths:
+            with open(p, encoding="utf-8") as f:
+                datas.append(json.load(f))
+        return cls(merge(datas))
 
     @property
     def categories(self):
@@ -268,6 +357,27 @@ class Catalog:
         data = dict(self.data)
         data["patterns"] = sorted(self.data["patterns"], key=lambda p: p["id"])
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def merge(datas):
+    """Merge catalogs: categories and patterns are combined in order, allowlists and negative corpora are joined, and
+    later replacement templates win. A repeated pattern id is allowed only when its definition is identical."""
+    out = json.loads(json.dumps(datas[0]))
+    for d in datas[1:]:
+        out["categories"] += [c for c in d.get("categories", []) if c not in out["categories"]]
+        have = {p["id"]: p for p in out["patterns"]}
+        for p in d.get("patterns", []):
+            if p["id"] not in have:
+                out["patterns"].append(p)
+            elif have[p["id"]] != p:
+                raise CatalogError(f"pattern {p['id']!r} is defined differently in two catalogs")
+        if d.get("negative_corpus"):
+            out["negative_corpus"] = out.get("negative_corpus", []) + d["negative_corpus"]
+        for k, v in d.get("allow", {}).items():
+            out.setdefault("allow", {})[k] = out.get("allow", {}).get(k, []) + [x for x in v if x not in out.get("allow", {}).get(k, [])]
+        for kind, tmap in d.get("replace", {}).items():
+            out.setdefault("replace", {}).setdefault(kind, {}).update(tmap)
+    return out
 
 
 def today():

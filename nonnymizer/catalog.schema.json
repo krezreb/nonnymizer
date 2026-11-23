@@ -110,7 +110,11 @@
           "enum": [
             "email",
             "ipv4",
-            "ipv6"
+            "ipv6",
+            "phone",
+            "luhn",
+            "iban",
+            "date"
           ]
         },
         "examples": {

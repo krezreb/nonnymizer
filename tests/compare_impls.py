@@ -62,6 +62,40 @@ def gen_log(r, n):
     return "".join(lines)
 
 
+def luhn_card(r):
+    body = [4] + [r.randrange(10) for _ in range(14)]
+    for c in range(10):
+        digits = body + [c]
+        total = sum((d * 2 - 9 if d * 2 > 9 else d * 2) if k % 2 else d for k, d in enumerate(reversed(digits)))
+        if total % 10 == 0:
+            s = "".join(map(str, digits))
+            return " ".join(s[i:i + 4] for i in range(0, 16, 4))
+
+
+def iban(r):
+    bban = "WEST" + "".join(str(r.randrange(10)) for _ in range(14))
+    check = 98 - int("".join(str(int(c, 36)) for c in bban + "GB00")) % 97
+    s = f"GB{check:02d}{bban}"
+    return " ".join(s[i:i + 4] for i in range(0, len(s), 4))
+
+
+def gen_mixed(r, n):
+    out = []
+    while sum(map(len, out)) < n:
+        k = r.randrange(5)
+        if k == 0:
+            out.append(f"customer phone: 020 7946 {r.randrange(10000):04d} mobile +44 7700 900{r.randrange(1000):03d} dob: 19{r.randrange(50, 99)}-0{r.randrange(1, 9)}-1{r.randrange(9)}\n")
+        elif k == 1:
+            out.append(f"payment card {luhn_card(r)} iban {iban(r)} for {email(r)}\n")
+        elif k == 2:
+            out.append(f"Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.{b64({'sub': email(r)}).rstrip('=')}.c2ln from {ip(r)}\n")
+        elif k == 3:
+            out.append(f"{{\"db_password\": \"pw-{r.randrange(10**8)}-x\", \"api_key\": \"k{r.randrange(10**12)}\", \"token\": \"[REDACTED]\"}}\n")
+        else:
+            out.append(f"mysql -h db -u ops -pS3cret{r.randrange(10**6)} app; key AKIA{''.join(r.choice('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567') for _ in range(16))}\n")
+    return "".join(out)
+
+
 def gen_jsonl(r, n):
     out = []
     while sum(map(len, out)) < n:
@@ -167,6 +201,7 @@ def main():
         ("yaml", "services.yaml", "yaml", [], gen_yaml(r, 1 * mb)),
         ("sql-mysql", "dump.sql", "sql", ["--sql-dialect", "mysql"], gen_mysql(r, 3 * mb)),
         ("sql-postgres", "pg.sql", "sql", ["--sql-dialect", "postgres"], gen_postgres(r, 2 * mb)),
+        ("mixed+creds", "mixed.log", "text", ["--credentials"], gen_mixed(r, 2 * mb)),
     ]
     veil = []
     for f in sorted((ROOT / "tests" / "data" / "veil").glob("*.json")):

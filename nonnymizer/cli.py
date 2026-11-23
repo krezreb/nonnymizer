@@ -48,7 +48,8 @@ def _parser():
     sub = p.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--catalog", help="pattern catalog JSON (default: built-in)")
+    common.add_argument("--catalog", action="append", help="pattern catalog JSON; repeat to merge several (default: built-in)")
+    common.add_argument("--credentials", action="store_true", help="also detect credentials (passwords, API keys, tokens, private keys)")
     common.add_argument("--format", default="text", choices=FORMATS)
     common.add_argument("--encoding", default="utf-8")
     common.add_argument("--sql-dialect", choices=SQL_DIALECTS, help="required with --format sql")
@@ -95,7 +96,8 @@ def _parser():
     t.add_argument("--max-llm-attempts", type=int, default=2)
 
     c = sub.add_parser("check", help="validate a catalog and run its examples")
-    c.add_argument("--catalog")
+    c.add_argument("--catalog", action="append")
+    c.add_argument("--credentials", action="store_true")
     return p
 
 
@@ -152,7 +154,7 @@ def _open_input(path):
 def main(argv=None):
     a = _parser().parse_args(argv)
     try:
-        catalog = Catalog.load(a.catalog)
+        catalog = Catalog.load(a.catalog, credentials=a.credentials)
     except (OSError, ValueError) as e:
         _err(f"cannot load catalog: {e}")
         return 1
@@ -237,8 +239,8 @@ def _train(a, conf, catalog, s1):
     if not (a.out or a.in_place):
         _err("train needs --out or --in-place")
         return 1
-    if a.in_place and not a.catalog:
-        _err("--in-place needs --catalog")
+    if a.in_place and (not a.catalog or len(a.catalog) > 1 or a.credentials):
+        _err("--in-place needs exactly one --catalog and no --credentials")
         return 1
     if s1 is None:
         _err("train needs an S1 backend (--s1 or [s1] in the config)")
@@ -270,7 +272,7 @@ def _train(a, conf, catalog, s1):
     except LLMError as e:
         _err(f"stopping: {e}")
         trainer.report["errors"].append(str(e))
-    dest = a.catalog if a.in_place else a.out
+    dest = a.catalog[0] if a.in_place else a.out
     _write_atomic(dest, trainer.catalog.dumps().encode())
     report = json.dumps(trainer.report, indent=2) + "\n"
     if a.report:

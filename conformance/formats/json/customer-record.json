@@ -1,0 +1,73 @@
+{
+  "format": "json",
+  "input": "{\"name\": \"x\", \"mobile_number\": \"07700 900123\", \"date_of_birth\": \"07/11/1990\", \"iban\": \"DE89 3704 0044 0532 0130 00\"}\n",
+  "findings": [
+    {
+      "category": "phone_number",
+      "level": 1,
+      "source": [
+        32,
+        44
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            32,
+            44
+          ],
+          "at": "/mobile_number"
+        }
+      ],
+      "span": [
+        0,
+        12
+      ]
+    },
+    {
+      "category": "date_of_birth",
+      "level": 1,
+      "source": [
+        65,
+        75
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            65,
+            75
+          ],
+          "at": "/date_of_birth"
+        }
+      ],
+      "span": [
+        0,
+        10
+      ]
+    },
+    {
+      "category": "iban",
+      "level": 1,
+      "source": [
+        87,
+        114
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            87,
+            114
+          ],
+          "at": "/iban"
+        }
+      ],
+      "span": [
+        0,
+        27
+      ]
+    }
+  ],
+  "masked": "{\"name\": \"x\", \"mobile_number\": \"__PHONE_NUMBER__\", \"date_of_birth\": \"__DATE_OF_BIRTH__\", \"iban\": \"__IBAN__\"}\n"
+}

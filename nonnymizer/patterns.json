@@ -7,7 +7,11 @@
     "person_name",
     "first_name",
     "last_name",
-    "postal_address"
+    "postal_address",
+    "phone_number",
+    "date_of_birth",
+    "payment_card",
+    "iban"
   ],
   "patterns": [
     {
@@ -79,13 +83,127 @@
         "source": "human",
         "created": "2026-11-23"
       }
+    },
+    {
+      "id": "phone.international",
+      "category": "phone_number",
+      "regex": "\\+[1-9][0-9]{0,3}(?:[ .-]?(?:\\([0-9]{1,4}\\)|[0-9]{1,5})){2,6}",
+      "validator": "phone",
+      "examples": {
+        "match": [
+          "+64 21 555 0182",
+          "call +44 20 7946 0133 now",
+          "+1-202-555-0143",
+          "+33 (1) 70 18 99 00"
+        ],
+        "no_match": [
+          "+1 2 3",
+          "+0200 offset",
+          "+3 days",
+          "version+12.3"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-11-23"
+      }
+    },
+    {
+      "id": "phone.field",
+      "category": "phone_number",
+      "regex": "(?i)\\b(?:phone|telephone|tel|mobile|cell|fax|handy|portable)(?:[ _-]?(?:number|no|nr|num|nummer|numero))?[\\\"']?[ \\t]*[:=][ \\t]*[\\\"']?(?P<pii>\\(?0[0-9][0-9 ().-]{6,18}[0-9])",
+      "validator": "phone",
+      "examples": {
+        "match": [
+          "phone: 020 7946 0133",
+          "\"mobile_number\": \"07700 900123\"",
+          "Tel=(030) 1234-5678"
+        ],
+        "no_match": [
+          "phone: 0",
+          "telemetry: 0123456789",
+          "phone: 12345678"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-11-23"
+      }
+    },
+    {
+      "id": "date_of_birth.field",
+      "category": "date_of_birth",
+      "regex": "(?i)\\b(?:date[ _-]?of[ _-]?birth|birth[ _-]?date|birthday|dob|geburtsdatum|date[ _]de[ _]naissance|fecha[ _]de[ _]nacimiento)[\\\"']?[ \\t]*[:=]?[ \\t]*[\\\"']?(?P<pii>[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}|[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{4})",
+      "validator": "date",
+      "examples": {
+        "match": [
+          "dob: 1984-02-29",
+          "\"date_of_birth\":\"07/11/1990\"",
+          "Geburtsdatum 3.4.1975"
+        ],
+        "no_match": [
+          "dob: 1983-02-29",
+          "created: 1984-02-28",
+          "dob: 2026-13-01"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-11-23"
+      }
+    },
+    {
+      "id": "payment_card.number",
+      "category": "payment_card",
+      "regex": "(?:4[0-9]{3}|5[1-5][0-9]{2}|2[2-7][0-9]{2}|3[47][0-9]{2}|6(?:011|5[0-9]{2}))(?:[ -]?[0-9]){9,15}",
+      "validator": "luhn",
+      "examples": {
+        "match": [
+          "card 4111 1111 1111 1111",
+          "5555-5555-5555-4444",
+          "378282246310005"
+        ],
+        "no_match": [
+          "4111 1111 1111 1112",
+          "order 4000000000000000002",
+          "id=44444444444444448"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-11-23"
+      }
+    },
+    {
+      "id": "iban.number",
+      "category": "iban",
+      "regex": "[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?",
+      "validator": "iban",
+      "examples": {
+        "match": [
+          "IBAN GB82 WEST 1234 5698 7654 32",
+          "DE89370400440532013000",
+          "FR1420041010050500013M02606 EUR"
+        ],
+        "no_match": [
+          "GB82 WEST 1234 5698 7654 33",
+          "AB12 CDEF GHIJ"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-11-23"
+      }
     }
   ],
   "negative_corpus": [
     "Release 1.2.3.4.5 shipped",
     "Time: 2026-10-07 16:22:41",
     "see RFC 5322 section 3.4.1",
-    "Piwik\\DataTable->addDataTable(Object(Piwik\\DataTable))"
+    "Piwik\\DataTable->addDataTable(Object(Piwik\\DataTable))",
+    "build 2026-11-23 16:22:41 +0100",
+    "order id 4000000000000000002",
+    "+33 1"
   ],
   "allow": {
     "values": [],
@@ -107,7 +225,11 @@
       "person_name": "{full}",
       "first_name": "{first}",
       "last_name": "{last}",
-      "postal_address": "{address}"
+      "postal_address": "{address}",
+      "phone_number": "{digits}",
+      "date_of_birth": "{date}",
+      "payment_card": "{digits}",
+      "iban": "{digits}"
     },
     "placeholder": {
       "email": "__EMAIL_ADDRESS__",
@@ -116,7 +238,11 @@
       "person_name": "__FULL_NAME__",
       "first_name": "__FIRST_NAME__",
       "last_name": "__LAST_NAME__",
-      "postal_address": "__MAILING_ADDRESS__"
+      "postal_address": "__MAILING_ADDRESS__",
+      "phone_number": "__PHONE_NUMBER__",
+      "date_of_birth": "__DATE_OF_BIRTH__",
+      "payment_card": "__PAYMENT_CARD__",
+      "iban": "__IBAN__"
     }
   }
 }

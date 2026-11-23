@@ -19,7 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from nonnymizer import Catalog, Engine  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data" / "veil"
-CATEGORY = {"email_address": "email", "ip_address": "ip", "person_name": "person_name", "postal_address": "postal_address"}
+CATEGORY = {"email_address": "email", "ip_address": "ip", "person_name": "person_name", "postal_address": "postal_address",
+            "phone_number": "phone_number"}
+CREDENTIALS = {"credential": "credential", "secret": "credential"}
 
 
 def cases():
@@ -37,7 +39,8 @@ def occurrences(text, value):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--catalog")
+    p.add_argument("--catalog", action="append")
+    p.add_argument("--credentials", action="store_true", help="add the credential catalog and score Veil's credential and secret labels")
     p.add_argument("--verbose", action="store_true")
     p.add_argument("--dump-inputs")
     a = p.parse_args()
@@ -47,7 +50,8 @@ def main():
         for src, c in cases():
             (out / f"{src}--{c['id']}.txt").write_text(c["input"])
         return 0
-    base = Catalog.load(a.catalog)
+    base = Catalog.load(a.catalog, credentials=a.credentials)
+    category = {**CATEGORY, **(CREDENTIALS if a.credentials else {})}
     total, hit, out_of_scope, preserve_bad, errors = Counter(), Counter(), Counter(), 0, 0
     for src, c in cases():
         text = c["input"]
@@ -68,7 +72,7 @@ def main():
         spans = [(b2c[r["source"][0]], b2c[r["source"][1]]) for r in recs if r["type"] == "finding"]
         covered = lambda s, e: any(fs <= s and e <= fe for fs, fe in spans)
         for r in c["redact"]:
-            cat = CATEGORY.get(r["category"])
+            cat = category.get(r["category"])
             if cat is None:
                 out_of_scope[r["category"]] += 1
                 continue

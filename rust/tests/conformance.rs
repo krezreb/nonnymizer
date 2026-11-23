@@ -20,14 +20,14 @@ fn fixtures(dir: &Path, out: &mut Vec<PathBuf>) {
 fn engine(fx: &Value, placeholder: bool) -> Engine {
     let mut cfg = Config { placeholder, ..Config::default() };
     cfg.sql_dialect = fx.get("sql_dialect").and_then(Value::as_str).and_then(Dialect::parse);
-    Engine::new(Catalog::load(None).unwrap(), cfg)
+    Engine::new(Catalog::load_all(&[], fx.get("credentials").and_then(Value::as_bool).unwrap_or(false)).unwrap(), cfg)
 }
 
 #[test]
 fn conformance_fixtures() {
     let mut files = vec![];
     fixtures(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance"), &mut files);
-    assert!(files.len() >= 14, "found {} fixtures", files.len());
+    assert!(files.len() >= 18, "found {} fixtures", files.len());
     for f in files {
         let fx: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
         let fmt = format_codec(fx["format"].as_str().unwrap()).unwrap();
@@ -51,6 +51,7 @@ fn conformance_fixtures() {
 #[test]
 fn catalog_examples_pass() {
     assert_eq!(Catalog::load(None).unwrap().check_examples(), Vec::<String>::new());
+    assert_eq!(Catalog::load_all(&[], true).unwrap().check_examples(), Vec::<String>::new());
 }
 
 #[test]

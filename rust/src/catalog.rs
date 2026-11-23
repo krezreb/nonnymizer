@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 pub const DEFAULT_CATALOG: &str = include_str!("../../nonnymizer/patterns.json");
+pub const CREDENTIALS_CATALOG: &str = include_str!("../../nonnymizer/credentials.json");
 const SCHEMA: &str = include_str!("../../nonnymizer/catalog.schema.json");
 
 #[derive(Clone, Copy, Debug)]
@@ -12,6 +13,10 @@ pub enum Validator {
     Email,
     Ipv4,
     Ipv6,
+    Phone,
+    Luhn,
+    Iban,
+    Date,
 }
 
 pub struct Pattern {
@@ -155,6 +160,107 @@ fn ipv6(t: &str, s: usize, e: usize) -> Option<usize> {
     None
 }
 
+fn boundary(t: &str, s: usize, e: usize, extra: &str) -> bool {
+    let bad = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || extra.contains(c));
+    !(bad(t[..s].chars().next_back()) || bad(t[e..].chars().next()))
+}
+
+/// Try the full span, then drop trailing groups (at separators) up to three times.
+fn shorter(t: &str, s: usize, mut e: usize, seps: &str, ok: impl Fn(&str, usize) -> bool) -> Option<usize> {
+    for _ in 0..4 {
+        if e <= s {
+            return None;
+        }
+        if ok(&t[s..e], e) {
+            return Some(e);
+        }
+        let cut = t[s..e].rfind(|c| seps.contains(c)).map(|k| s + k)?;
+        if cut <= s {
+            return None;
+        }
+        e = cut;
+        while e > s && seps.contains(t[..e].chars().next_back().unwrap()) {
+            e -= 1;
+        }
+    }
+    None
+}
+
+fn phone(t: &str, s: usize, e: usize) -> Option<usize> {
+    if !boundary(t, s, e, "+") {
+        return None;
+    }
+    shorter(t, s, e, " .-", |v, end| (8..=15).contains(&v.chars().filter(char::is_ascii_digit).count()) && boundary(t, s, end, "+"))
+}
+
+pub fn luhn_ok(digits: &[u8]) -> bool {
+    let total: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(k, &d)| {
+            let d = (d - b'0') as u32;
+            if k % 2 == 1 {
+                if d > 4 { d * 2 - 9 } else { d * 2 }
+            } else {
+                d
+            }
+        })
+        .sum();
+    total % 10 == 0
+}
+
+fn luhn(t: &str, s: usize, e: usize) -> Option<usize> {
+    if !boundary(t, s, e, "-.") {
+        return None;
+    }
+    let digits: Vec<u8> = t[s..e].bytes().filter(u8::is_ascii_digit).collect();
+    if !(13..=19).contains(&digits.len()) || digits.iter().all(|&d| d == digits[0]) || !luhn_ok(&digits) {
+        return None;
+    }
+    Some(e)
+}
+
+pub fn iban_mod97(chars: impl Iterator<Item = char>) -> u32 {
+    let mut r: u32 = 0;
+    for c in chars {
+        let v = c.to_digit(36).unwrap_or(0);
+        r = if v >= 10 { (r * 100 + v) % 97 } else { (r * 10 + v) % 97 };
+    }
+    r
+}
+
+pub fn iban_ok(value: &str) -> bool {
+    let v: String = value.chars().filter(|&c| c != ' ').collect();
+    let b = v.as_bytes();
+    if !(15..=34).contains(&v.len()) || !v.is_ascii() || !b[..2].iter().all(u8::is_ascii_alphabetic) || !b[2..4].iter().all(u8::is_ascii_digit) || !b.iter().all(u8::is_ascii_alphanumeric) {
+        return false;
+    }
+    iban_mod97(v[4..].chars().chain(v[..4].chars())) == 1
+}
+
+fn iban(t: &str, s: usize, e: usize) -> Option<usize> {
+    if !boundary(t, s, e, "") {
+        return None;
+    }
+    shorter(t, s, e, " ", |v, end| iban_ok(v) && boundary(t, s, end, ""))
+}
+
+fn date(t: &str, s: usize, e: usize) -> Option<usize> {
+    let parts: Vec<&str> = t[s..e].split(['.', '/', '-']).collect();
+    if parts.len() != 3 || !parts.iter().all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit())) {
+        return None;
+    }
+    let cands = if parts[0].len() == 4 { vec![(parts[0], parts[1], parts[2])] } else { vec![(parts[2], parts[1], parts[0]), (parts[2], parts[0], parts[1])] };
+    let valid = |y: &str, m: &str, d: &str| -> bool {
+        let (y, m, d): (u32, u32, u32) = (y.parse().unwrap_or(0), m.parse().unwrap_or(0), d.parse().unwrap_or(0));
+        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+        let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        (1900..=2100).contains(&y) && (1..=12).contains(&m) && d >= 1 && d <= days[(m - 1) as usize]
+    };
+    cands.iter().any(|(y, m, d)| valid(y, m, d)).then_some(e)
+}
+
 impl Pattern {
     fn compile(data: &Value) -> Result<Pattern, String> {
         let id = data["id"].as_str().unwrap_or("").to_string();
@@ -168,6 +274,10 @@ impl Pattern {
             Some("email") => Some(Validator::Email),
             Some("ipv4") => Some(Validator::Ipv4),
             Some("ipv6") => Some(Validator::Ipv6),
+            Some("phone") => Some(Validator::Phone),
+            Some("luhn") => Some(Validator::Luhn),
+            Some("iban") => Some(Validator::Iban),
+            Some("date") => Some(Validator::Date),
             _ => None,
         };
         Ok(Pattern { id, category: data["category"].as_str().unwrap_or("").to_string(), regex, group, validator, data: data.clone() })
@@ -179,6 +289,10 @@ impl Pattern {
             Some(Validator::Email) => email(t, s, e),
             Some(Validator::Ipv4) => ipv4(t, s, e),
             Some(Validator::Ipv6) => ipv6(t, s, e),
+            Some(Validator::Phone) => phone(t, s, e),
+            Some(Validator::Luhn) => luhn(t, s, e),
+            Some(Validator::Iban) => iban(t, s, e),
+            Some(Validator::Date) => date(t, s, e),
         }
     }
 
@@ -314,6 +428,48 @@ pub fn check_schema(value: &Value, schema: &Value, root: &Value, path: &str) -> 
     errs
 }
 
+/// Merge catalogs exactly like catalog.py merge().
+pub fn merge(mut datas: Vec<Value>) -> Result<Value, String> {
+    let mut out = datas.remove(0);
+    for d in datas {
+        for c in d["categories"].as_array().into_iter().flatten() {
+            let cats = out["categories"].as_array_mut().unwrap();
+            if !cats.contains(c) {
+                cats.push(c.clone());
+            }
+        }
+        for p in d["patterns"].as_array().into_iter().flatten() {
+            let pats = out["patterns"].as_array_mut().unwrap();
+            match pats.iter().find(|q| q["id"] == p["id"]) {
+                None => pats.push(p.clone()),
+                Some(q) if q == p => {}
+                Some(_) => return Err(format!("pattern {} is defined differently in two catalogs", p["id"])),
+            }
+        }
+        if let Some(n) = d["negative_corpus"].as_array().filter(|n| !n.is_empty()) {
+            let o = out.as_object_mut().unwrap().entry("negative_corpus").or_insert(Value::Array(vec![]));
+            o.as_array_mut().unwrap().extend(n.iter().cloned());
+        }
+        for (k, v) in d["allow"].as_object().into_iter().flatten() {
+            let allow = out.as_object_mut().unwrap().entry("allow").or_insert(Value::Object(Default::default()));
+            let list = allow.as_object_mut().unwrap().entry(k.clone()).or_insert(Value::Array(vec![]));
+            for x in v.as_array().into_iter().flatten() {
+                if !list.as_array().unwrap().contains(x) {
+                    list.as_array_mut().unwrap().push(x.clone());
+                }
+            }
+        }
+        for (kind, tmap) in d["replace"].as_object().into_iter().flatten() {
+            let rep = out.as_object_mut().unwrap().entry("replace").or_insert(Value::Object(Default::default()));
+            let m = rep.as_object_mut().unwrap().entry(kind.clone()).or_insert(Value::Object(Default::default()));
+            for (c, t) in tmap.as_object().into_iter().flatten() {
+                m.as_object_mut().unwrap().insert(c.clone(), t.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
 struct Network {
     addr: IpAddr,
     prefix: u32,
@@ -356,6 +512,8 @@ pub fn synthetic_vars(category: &str) -> &'static [&'static str] {
         "first_name" => &["first"],
         "last_name" => &["last"],
         "postal_address" => &["address", "number", "street", "city"],
+        "phone_number" | "payment_card" | "iban" => &["digits"],
+        "date_of_birth" => &["date"],
         _ => &[],
     }
 }
@@ -437,10 +595,23 @@ impl Catalog {
     }
 
     pub fn load(path: Option<&str>) -> Result<Catalog, String> {
-        match path {
-            None => Catalog::from_str(DEFAULT_CATALOG),
-            Some(p) => Catalog::from_str(&std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?),
+        Catalog::load_all(&path.map(|p| vec![p.to_string()]).unwrap_or_default(), false)
+    }
+
+    /// Load and merge catalogs (none: the built-in one); `credentials` adds the opt-in credential catalog.
+    pub fn load_all(paths: &[String], credentials: bool) -> Result<Catalog, String> {
+        let mut texts = vec![];
+        for p in paths {
+            texts.push(std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?);
         }
+        if texts.is_empty() {
+            texts.push(DEFAULT_CATALOG.to_string());
+        }
+        if credentials {
+            texts.push(CREDENTIALS_CATALOG.to_string());
+        }
+        let datas = texts.iter().map(|t| serde_json::from_str(t).map_err(|e| format!("invalid catalog: {e}"))).collect::<Result<Vec<Value>, _>>()?;
+        Catalog::from_str(&merge(datas)?.to_string())
     }
 
     pub fn check_examples(&self) -> Vec<String> {

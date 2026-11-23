@@ -27,7 +27,7 @@ The program has three modes:
 2. **train** — Run test data through an S1 model and an LLM to find PII that the current pattern catalog misses, and write an amended catalog.
 3. **mask** — Replace PII found by the pattern catalog with synthetic values. No S1 model, no LLM, no network access.
 
-Initial PII categories are email addresses, IPv4 and IPv6 addresses, person names (full names, and first or last names alone where a pattern knows which it found), and postal addresses. Treat IP addresses as PII for this product. Support multiple languages, including mixed-language input; publish a tested language list rather than claiming universal coverage.
+PII categories are email addresses, IPv4 and IPv6 addresses, phone numbers, dates of birth (only next to a field name that says so), payment card numbers, IBANs, person names (full names, and first or last names alone where a pattern knows which it found), and postal addresses. Credentials (passwords, API keys, tokens, private keys) are not personal data but grant access; they are detected only when the opt-in credential catalog is enabled (`--credentials`), and are always replaced with `__CREDENTIAL__`. Treat IP addresses as PII for this product. Support multiple languages, including mixed-language input; publish a tested language list rather than claiming universal coverage.
 
 Required top-level input formats are plain text (including logs and stack traces), JSON Lines, SQL, JSON, and YAML. A format is supported only when its parser, replacement escaping, and output validation are implemented. Supported SQL dialects: `ansi`, `postgres`, `mysql`, and `sqlite`.
 
@@ -253,8 +253,10 @@ Rules:
 - **Regex dialect.** Patterns use only syntax common to RE2 and the Rust `regex` crate: no lookaround, no backreferences, no possessive or atomic groups. Flags are inline (`(?i)`, `(?m)`, `(?s)`). Both engines run in linear time, which matters because train mode accepts patterns written by an LLM. The Python implementation uses the `google-re2` binding, not the standard `re` module, so that both implementations accept the same syntax and neither can backtrack catastrophically.
 - **Character classes.** `\w`, `\d`, `\s`, and `\b` are ASCII-only, as in RE2. The Rust `regex` crate makes them Unicode-aware by default, so the Rust implementation must compile them in ASCII mode (for example by rewriting `\w` to `(?-u:\w)`). Patterns use `\p{L}` and `\p{N}` for letters and digits in any script.
 - **PII group.** If a pattern has a named group `pii`, only that group is the finding; the rest of the match is context. Otherwise the whole match is the finding.
-- **Validators** are named, built-in checks implemented in each language with shared test vectors: initially `email`, `ipv4`, `ipv6`. A validator receives the text and the match span and returns the end of the accepted value, or nothing. It checks the value and its boundaries: for example, `Chrome/129.0.0.0` is a version string, not an IPv4 address. Only `ipv6` returns a shorter span: it drops a trailing `:port`, which AWS load balancer logs append to IPv6 addresses without brackets. A pattern with an unknown validator fails catalog load.
+- **Validators** are named, built-in checks implemented in each language with shared test vectors: `email`, `ipv4`, `ipv6`, `phone` (8 to 15 digits), `luhn` (payment card checksum), `iban` (mod-97 check digits), and `date` (a real calendar date, read as Y-M-D, D/M/Y or M/D/Y). A validator receives the text and the match span and returns the end of the accepted value, or nothing. It checks the value and its boundaries: for example, `Chrome/129.0.0.0` is a version string, not an IPv4 address. Validators may return a shorter span: `ipv6` drops a trailing `:port`, which AWS load balancer logs append to IPv6 addresses without brackets, and `phone` and `iban` drop up to three trailing groups that a greedy match took from the following text. A pattern with an unknown validator fails catalog load.
 - **Examples** are test vectors. Both implementations run every example on load in test builds and in train mode. Examples must be synthetic.
+- **Combining catalogs.** Several catalogs can be loaded together (`--catalog` repeated, plus the built-in credential catalog with `--credentials`). Categories and patterns are merged in order, negative corpora and allowlists are joined, and later replacement templates win. A pattern id that appears in two catalogs must have identical definitions, so a catalog written by train mode can be loaded again together with the catalogs it was built from.
+- **Covering findings.** A finding that contains whole encoded regions (for example a JWT, whose segments are Base64) is replaced at its own level in one piece; findings inside those regions are dropped. A finding that cuts through an encoded region is still reported as unresolved.
 - **Allowlist.** The optional `allow` object lists values that are kept on purpose: `values` (exact strings), `patterns` (portable regexes), and `networks` (IP networks in CIDR form). A finding is dropped when it lies inside an occurrence of an allowed value or an allowed pattern match in the same layer, or when it is an IP address inside an allowed network. The default catalog allows only the loopback, unspecified, and link-local networks (including the cloud metadata address `169.254.169.254`); operator addresses and private networks belong in a deployment's own catalog. Train mode excludes allowlisted text when it checks that an amendment matches residual PII, and shows the allowlist to the LLM.
 - **Provenance** records `source` (`human` or `llm`), creation date, and for LLM amendments the training run ID, the LLM model ID, and the rationale.
 - **Deterministic output.** Train mode writes patterns sorted by `id`, with stable key order and two-space indentation, so catalog diffs are reviewable.
@@ -354,10 +356,12 @@ Replacement output is parametrized by templates in the catalog's `replace` block
 ```json
 "replace": {
   "synthetic":   {"email": "user{n}@example.com", "ipv4": "{o1}.{host24}", "ipv6": "2001:db8::{nhex}",
-                  "person_name": "{full}", "first_name": "{first}", "last_name": "{last}", "postal_address": "{address}"},
+                  "person_name": "{full}", "first_name": "{first}", "last_name": "{last}", "postal_address": "{address}",
+                  "phone_number": "{digits}", "date_of_birth": "{date}", "payment_card": "{digits}", "iban": "{digits}"},
   "placeholder": {"email": "__EMAIL_ADDRESS__", "ipv4": "__IP4_ADDRESS__", "ipv6": "__IP6_ADDRESS__",
                   "person_name": "__FULL_NAME__", "first_name": "__FIRST_NAME__", "last_name": "__LAST_NAME__",
-                  "postal_address": "__MAILING_ADDRESS__"}
+                  "postal_address": "__MAILING_ADDRESS__", "phone_number": "__PHONE_NUMBER__",
+                  "date_of_birth": "__DATE_OF_BIRTH__", "payment_card": "__PAYMENT_CARD__", "iban": "__IBAN__"}
 }
 ```
 
@@ -371,6 +375,8 @@ Replacement output is parametrized by templates in the catalog's `replace` block
 | `person_name` | `{full}` (first and last name, or a first name for a single-word original), `{first}`, `{last}` |
 | `first_name`, `last_name` | `{first}`, `{last}` |
 | `postal_address` | `{address}` (locale format), `{number}`, `{street}`, `{city}` |
+| `phone_number`, `payment_card`, `iban` | `{digits}`: the original with its digits replaced by the counter, keeping separators, letters, the phone country code or leading `0`, and recomputing the Luhn or IBAN check digits |
+| `date_of_birth` | `{date}`: a valid date in the original's layout, with equal day and month so either reading is valid |
 
 Rules:
 

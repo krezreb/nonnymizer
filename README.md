@@ -1,6 +1,6 @@
 # nonnymizer
 
-nonnymizer finds personal data (email addresses, IP addresses, person names, postal addresses) in logs, stack traces, JSON, JSON Lines, YAML, and SQL dumps, including data hidden inside nested encodings such as a URL-encoded string in a stack trace or JSON inside a Base64 block in a YAML file. It reports where the data is, or replaces it with realistic synthetic values and re-encodes every layer, so the output keeps its format.
+nonnymizer finds personal data (email and IP addresses, phone numbers, dates of birth, payment card numbers, IBANs, person names, postal addresses) and, optionally, credentials (passwords, API keys, tokens, private keys) in logs, stack traces, JSON, JSON Lines, YAML, and SQL dumps, including data hidden inside nested encodings such as a URL-encoded string in a stack trace or JSON inside a Base64 block in a YAML file. It reports where the data is, or replaces it with realistic synthetic values and re-encodes every layer, so the output keeps its format.
 
 ```console
 $ echo 'GET /login?user=alice%40example.com from 198.51.100.7' | nonnymizer mask
@@ -168,7 +168,11 @@ Each category has a synthetic template and a placeholder template in the catalog
     "person_name": "{full}",
     "first_name": "{first}",
     "last_name": "{last}",
-    "postal_address": "{address}"
+    "postal_address": "{address}",
+    "phone_number": "{digits}",
+    "date_of_birth": "{date}",
+    "payment_card": "{digits}",
+    "iban": "{digits}"
   },
   "placeholder": {
     "email": "__EMAIL_ADDRESS__",
@@ -177,7 +181,12 @@ Each category has a synthetic template and a placeholder template in the catalog
     "person_name": "__FULL_NAME__",
     "first_name": "__FIRST_NAME__",
     "last_name": "__LAST_NAME__",
-    "postal_address": "__MAILING_ADDRESS__"
+    "postal_address": "__MAILING_ADDRESS__",
+    "phone_number": "__PHONE_NUMBER__",
+    "date_of_birth": "__DATE_OF_BIRTH__",
+    "payment_card": "__PAYMENT_CARD__",
+    "iban": "__IBAN__",
+    "credential": "__CREDENTIAL__"
   }
 }
 ```
@@ -192,6 +201,8 @@ Each category has a synthetic template and a placeholder template in the catalog
 | `{nhex}` | `ipv6` | The counter in hexadecimal |
 | `{full}`, `{first}`, `{last}` | `person_name`, `first_name`, `last_name` | Synthetic names from the `--locale` lists |
 | `{address}`, `{number}`, `{street}`, `{city}` | `postal_address` | Synthetic address parts from the `--locale` lists |
+| `{digits}` | `phone_number`, `payment_card`, `iban` | The original with its digits replaced by the counter; separators and letters stay. Phone numbers keep the country code or leading `0`; card numbers get a valid Luhn check digit; IBANs keep the country code and get valid check digits |
+| `{date}` | `date_of_birth` | A date in the original's layout (`1970-01-01`, `01/01/1970`, ...) |
 
 Examples:
 
@@ -205,9 +216,37 @@ Examples:
 
 Variables taken from the original (`{local}`, `{domain}`, `{o1}`–`{o4}`) get their own counter, so each domain or network starts at 1. A synthetic value is never reused for another original and never equals a value seen in the input. `{host8}` and `{host16}` can run out; processing then stops with an error. Patterns report full names as `person_name`; patterns that know they found only a first or last name (for example a `last_name=` field) use the `first_name` or `last_name` category.
 
+### Categories
+
+| Category | Detected by | Synthetic default |
+| - | - | - |
+| `email` | Address syntax, validated | `user1@example.com` |
+| `ipv4`, `ipv6` | Address syntax, validated (`Chrome/129.0.0.0` is a version, not an address) | `56.0.0.1`, `2001:db8::1` |
+| `phone_number` | International numbers (`+44 20 7946 0133`), and national numbers after a field name (`phone:`, `mobile_number=`, `Tel`) | `+44 00 0000 0001` |
+| `date_of_birth` | Dates after a field name (`dob`, `date_of_birth`, `birthday`, `Geburtsdatum`, ...); other dates are not personal data | `1970-01-01` |
+| `payment_card` | Visa, Mastercard, Amex and Discover number ranges with a valid Luhn checksum | `0000 0000 0000 0018` |
+| `iban` | IBAN syntax with valid check digits | `GB79 WEST 0000 0000 0000 01` |
+| `person_name`, `first_name`, `last_name`, `postal_address` | No built-in patterns yet; add them, or let `train` add them | Locale lists |
+| `credential` (opt-in) | See below | `__CREDENTIAL__` |
+
+### Credentials (opt-in)
+
+`--credentials` adds the built-in credential catalog (`nonnymizer/credentials.json`) to whichever catalogs are loaded:
+
+```bash
+nonnymizer mask app.log --credentials --output masked.log
+nonnymizer detect config.php --credentials
+```
+
+It finds values next to fields such as `password`, `db_password`, `client_secret`, `api_key`, `resetToken`, `PHPSESSID` or `salt` (in JSON, YAML, PHP arrays, environment variables and shell-escaped text), `Bearer` tokens, JWTs, AWS access keys, GitHub, Stripe, Slack and SendGrid tokens, Slack webhook URLs, Google OAuth client secrets, database connection URIs with a password, PEM private keys, bcrypt hashes, and `mysql -pPASSWORD`. Values that are already masked (`***`, `[REDACTED]`, `XXXXXX`) are kept. Credentials are always replaced with `__CREDENTIAL__`, also in synthetic mode. When a credential contains encoded data (for example a JWT whose payload holds an email address), the whole credential is replaced in one piece.
+
 ### Pattern catalog and allowlist
 
-The built-in catalog is `nonnymizer/patterns.json`. Use your own with `--catalog FILE`, and check it with `nonnymizer check --catalog FILE`, which validates the schema and runs every pattern's examples.
+The built-in catalog is `nonnymizer/patterns.json`. Use your own with `--catalog FILE`, and check it with `nonnymizer check --catalog FILE`, which validates the schema and runs every pattern's examples. Repeat `--catalog` to combine catalogs, for example the built-in one plus your organization's patterns: categories and patterns are merged in order, allowlists are joined, and later replacement templates win. A pattern id that appears twice must have the same definition.
+
+```bash
+nonnymizer mask app.log --catalog nonnymizer/patterns.json --catalog ours.json --credentials
+```
 
 Patterns use the regex syntax shared by RE2 and Rust's `regex` crate: no lookaround or backreferences, and `\w`, `\d`, `\s`, `\b` are ASCII-only (use `\p{L}` and `\p{N}` for any script). A named group `(?P<pii>...)` marks the part to replace when a pattern needs surrounding context.
 
@@ -248,7 +287,7 @@ python3 -m venv .venv
 | `.venv/bin/python -m pytest tests` (or `.venv/bin/python tests/test_nonnymizer.py`) | Python unit tests, including the shared conformance fixtures. No S1 server or LLM needed: fakes stand in for them. |
 | `cargo test --release --manifest-path rust/Cargo.toml` | Rust tests: the same conformance fixtures, catalog examples, regex conversion. |
 | `.venv/bin/nonnymizer check` | The built-in catalog's examples. |
-| `.venv/bin/python tests/veil_eval.py [--catalog FILE] [--verbose]` | Coverage on the synthetic Veil corpus (`tests/data/veil/`): share of expected values found per category, and values wrongly masked. |
+| `.venv/bin/python tests/veil_eval.py [--catalog FILE] [--credentials] [--verbose]` | Coverage on the synthetic Veil corpus (`tests/data/veil/`): share of expected values found per category, and values wrongly masked. With `--credentials`, Veil's credential and secret labels are scored too. |
 | `.venv/bin/python tests/compare_impls.py [--scale 1.0] [--chunk-size 12k]` | Python and Rust parity and speed. Generates inputs for every format, runs both CLIs, and fails unless masked output and findings are identical. Build the Rust binary first. |
 
 `conformance/` holds the cross-language fixtures: an input, its format, the expected findings, and the expected placeholder output. Add a fixture there when you fix a bug in a codec or format, and both test suites pick it up.

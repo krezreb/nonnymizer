@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import yaml
 
 from . import s1 as s1mod
-from .catalog import TEMPLATE_VAR, Catalog
+from .catalog import TEMPLATE_VAR, Catalog, _luhn_ok
 from .kev import KevError
 from .layers import DEFS, SQL_DIALECTS, EncodeError, build, encode_block, encode_piece, encode_yaml_plain, sql_skeleton
 
@@ -57,6 +57,7 @@ class Finding:
     score: float | None = None
     src: tuple = (0, 0)  # range in the level-0 text
     straddle: bool = False
+    covers: bool = False  # contains whole encoded regions and replaces them in one piece
 
     @property
     def text(self):
@@ -175,6 +176,10 @@ class Replacer:
             raise RuntimeError("synthetic ipv4 pool exhausted")
         if name == "nhex":
             return f"{v:x}"
+        if name == "digits":
+            return _digits(category, value, v, category)
+        if name == "date":
+            return _synthetic_date(value, i, category)
         nf, nl = len(self.firsts), len(self.lasts)
         if name == "first":
             return self._single(self.firsts, i)
@@ -202,6 +207,46 @@ class Replacer:
         return names[i % n] if i < n else f"{names[i % n]}-{names[(i // n) % n]}" if i < n * n else f"{names[i % n]}{i}"
 
 
+def _fill(slots, v, category):
+    if v >= 10 ** slots:
+        raise RuntimeError(f"synthetic {category} pool exhausted")
+    return str(v).zfill(slots)
+
+
+def _digits(category, value, v, _cat):
+    """The original's shape with its digits replaced by a counter: separators, letters and lengths stay."""
+    chars = list(value)
+    pos = [k for k, c in enumerate(chars) if c.isdigit()]
+    keep = 0
+    if category == "phone_number":
+        if value.startswith("+"):
+            run = len(value[1:]) - len(value[1:].lstrip("0123456789"))
+            keep = run if run <= 3 else 2  # country calling code
+        elif value.lstrip("(").startswith("0"):
+            keep = 1  # national trunk prefix
+    if category == "iban":
+        keep = 2  # check digits, recomputed below
+    slots = pos[keep:-1] if category == "payment_card" else pos[keep:]
+    for k, d in zip(slots, _fill(len(slots), v, category)):
+        chars[k] = d
+    if category == "payment_card":
+        body = [chars[k] for k in pos[:-1]]
+        chars[pos[-1]] = next(str(c) for c in range(10) if _luhn_ok(body + [str(c)]))
+    if category == "iban":
+        raw = "".join(c for c in chars if c != " ")
+        check = 98 - int("".join(str(int(c, 36)) for c in raw[4:] + raw[:2] + "00")) % 97
+        chars[pos[0]], chars[pos[1]] = f"{check:02d}"
+    return "".join(chars)
+
+
+def _synthetic_date(value, i, category):
+    """Same layout as the original; day and month are equal so either D/M or M/D reading is a valid date."""
+    k, year = i % 12 + 1, 1970 + i // 12
+    if year > 2069:
+        raise RuntimeError(f"synthetic {category} pool exhausted")
+    return re.sub(r"[0-9]+", lambda m: str(year) if len(m.group()) == 4 else str(k).zfill(len(m.group())), value)
+
+
 # --- helpers ---
 
 def _src(node, s, e):
@@ -217,19 +262,21 @@ def _top(node):
     return node
 
 
-def _overlapping_child(node, s, e):
-    """First child region overlapping [s, e); children are sorted and disjoint."""
+def _overlapping_children(node, s, e):
+    """Child regions overlapping [s, e); children are sorted and disjoint."""
     kids = node.children
     if not kids:
-        return None
+        return []
     starts = node.style.get("_starts")
     if starts is None or len(starts) != len(kids):
         starts = node.style["_starts"] = [c.start for c in kids]
-    i = max(bisect.bisect_right(starts, s) - 1, 0)
-    for c in kids[i:i + 2]:
-        if c.start < e and s < c.end:
-            return c
-    return None
+    out = []
+    for c in kids[max(bisect.bisect_right(starts, s) - 1, 0):]:
+        if c.start >= e:
+            break
+        if s < c.end:
+            out.append(c)
+    return out
 
 
 def _apply(text, pieces):
@@ -357,6 +404,9 @@ class Engine:
         # an outer match that straddles an escape (e.g. "nbob@x" across "\nbob@x") yields to the decoded match
         inner = [f.src for f in findings if not f.straddle]
         findings = [f for f in findings if not (f.straddle and any(a < f.src[1] and f.src[0] < b for a, b in inner))]
+        covering = [f for f in findings if f.covers]
+        if covering:  # findings inside regions a covering finding replaces are replaced with it
+            findings = [f for f in findings if f.covers or not any(c.node is not f.node and c.src[0] <= f.src[0] and f.src[1] <= c.src[1] for c in covering)]
         findings.sort(key=lambda f: f.src)
         unresolved = [Unresolved(reason, _src(n, 0, len(n.text)), node=n) for n, reason in notes]
         return root, findings, unresolved
@@ -365,14 +415,21 @@ class Engine:
     def _push_down(f):
         node, s, e = f.node, f.start, f.end
         while True:
-            hit = _overlapping_child(node, s, e)
-            if hit is None:
+            hits = _overlapping_children(node, s, e)
+            if not hits:
                 break
-            m = hit.from_parent(s, e) if hit.start <= s and e <= hit.end else None
-            if m is None:
+            if len(hits) == 1 and hits[0].start <= s and e <= hits[0].end:
+                m = hits[0].from_parent(s, e)
+                if m is None:
+                    f.straddle = True
+                    break
+                node, (s, e) = hits[0], m
+                continue
+            if all(s <= c.start and c.end <= e for c in hits):
+                f.covers = True  # e.g. a whole JWT: replaced at this level, its decoded segments with it
+            else:
                 f.straddle = True
-                break
-            node, (s, e) = hit, m
+            break
         f.node, f.start, f.end = node, s, e
 
     def blocked(self, f):
