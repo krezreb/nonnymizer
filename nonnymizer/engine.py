@@ -190,9 +190,12 @@ def _overlapping_child(node, s, e):
 
 
 def _apply(text, pieces):
-    for s, e, t in sorted(pieces, key=lambda p: p[0], reverse=True):
-        text = text[:s] + t + text[e:]
-    return text
+    out, pos = [], 0
+    for s, e, t in sorted(pieces, key=lambda p: p[0]):
+        out += (text[pos:s], t)
+        pos = e
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def _b(text, i):
@@ -535,7 +538,7 @@ class Engine:
             path.append({"codec": n.codec, "range": rng, **({"at": n.at} if n.at is not None else {})})
         d = {"category": f.category, "pattern": f.pattern, "level": f.node.level,
              "source": [it.bytes_at(f.src[0]), it.bytes_at(f.src[1])], "path": path,
-             "span": [_b(f.node.text, f.start), _b(f.node.text, f.end)]}
+             "span": [_b(f.node.text, f.start), _b(f.node.text, f.end)] if f.node.parent else [it.bytes_at(f.start), it.bytes_at(f.end)]}
         if f.score is not None:
             d["score"] = round(f.score, 4)
         return d

@@ -367,9 +367,13 @@ Keep the replacement mapping in memory only. Do not log or persist it by default
 | Conformance fixtures | Chunked reader, encoding tree, span resolution, replacement generators |
 | Report JSON Schema | S1 and LLM adapters |
 
-Conformance fixtures (`conformance/`) contain inputs with expected detect reports and expected mask output in placeholder mode, which is byte-exact and identical across languages. Synthetic mode is checked by properties (valid category, consistent mapping, valid format), because random generators differ between languages.
+Conformance fixtures (`conformance/`) contain inputs with expected detect reports and expected mask output in placeholder mode; both implementations run them. Synthetic replacement is deterministic (per-category counters in the same order), so synthetic output is also byte-identical across languages. `tests/compare_impls.py` generates inputs for every format, runs both CLIs, and fails unless masked output and detect findings are identical; it also reports timings.
 
-The Rust implementation starts with detect and mask, the throughput-critical modes. Train mode can stay Python-only: it is bounded by model latency, not by local processing. A Rust train mode is not planned until there is a measured need.
+The Rust implementation (`rust/`) provides `detect`, `mask`, and `check` for every format and codec, with the same options. It embeds the shared catalog, schema, and codec definitions at build time. Train mode and the S1 backends stay Python-only: they are bounded by model latency, not by local processing. Rust-specific notes:
+
+- Input encoding is UTF-8 only.
+- YAML is parsed with `saphyr-parser` (YAML 1.2). Plain scalars are typed with PyYAML's YAML 1.1 implicit rules, and block scalar spans are normalized to end at the line start, so both implementations select and edit the same scalars.
+- Python's `str.isspace` and `str.isprintable` are approximated with Unicode properties; they differ only for rare control and format characters.
 
 ## Library and CLI
 
@@ -396,6 +400,13 @@ pipx install '.[bedrock]'                    # with the Bedrock S1 and LLM backe
 pipx inject nonnymizer 'anthropic[bedrock]'  # add the Bedrock backends to an existing install
 pipx install --force .                       # reinstall after pulling changes
 pipx install --editable .                    # development: the CLI runs the checkout's code
+```
+
+The Rust CLI has the same commands except `train`:
+
+```bash
+cargo install --path rust                    # puts the Rust `nonnymizer` on PATH (~/.cargo/bin)
+cargo build --release --manifest-path rust/Cargo.toml && cargo test --release --manifest-path rust/Cargo.toml
 ```
 
 ```bash
