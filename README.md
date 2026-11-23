@@ -38,14 +38,51 @@ pipx install --editable .                    # development: the command runs the
 
 ### Rust CLI
 
-Requires a Rust toolchain (stable, 2021 edition):
+The Rust CLI (`rust/`) has the same `detect`, `mask`, and `check` commands, options, and output as the Python CLI, and is about 10–60 times faster. It builds to a single binary that needs only the standard system libraries (libc, libgcc) at run time.
+
+**Requirements:** Rust 1.82 or later with Cargo, for example from [rustup](https://rustup.rs/). The first build downloads crates from crates.io.
+
+**Build:**
 
 ```bash
-cargo install --path rust                    # installs `nonnymizer` into ~/.cargo/bin
-cargo build --release --manifest-path rust/Cargo.toml   # or build only: rust/target/release/nonnymizer
+cargo build --release --manifest-path rust/Cargo.toml
+# binary: rust/target/release/nonnymizer
 ```
 
-Both install a command called `nonnymizer`. If you install both, whichever comes first on `PATH` wins.
+**Run without installing:**
+
+```bash
+rust/target/release/nonnymizer mask app.log --output masked.log
+cargo run --release --manifest-path rust/Cargo.toml -- detect app.log --credentials   # builds first if needed
+```
+
+**Install:**
+
+```bash
+cargo install --locked --path rust              # puts `nonnymizer` in ~/.cargo/bin (make sure it is on PATH)
+cargo install --locked --path rust --force      # reinstall after pulling changes
+cargo uninstall nonnymizer
+```
+
+The Python and Rust CLIs are both called `nonnymizer`; whichever comes first on `PATH` wins. To keep both, install the Rust one under another name:
+
+```bash
+cargo install --locked --path rust --root ~/.local/nonnymizer-rs
+ln -s ~/.local/nonnymizer-rs/bin/nonnymizer ~/.local/bin/nonnymizer-rs
+```
+
+**Test:**
+
+```bash
+cargo test --release --manifest-path rust/Cargo.toml   # shared conformance fixtures, catalog examples, templates
+```
+
+**Notes:**
+
+- The built-in catalogs (`nonnymizer/patterns.json`, `nonnymizer/credentials.json`), the catalog schema, and `nonnymizer/codecs.json` are compiled into the binary. Rebuild after changing them, or pass edited copies with `--catalog` at run time without rebuilding.
+- The binary does not need the repository after it is built; copy it to another machine with the same OS and CPU architecture.
+- Not in the Rust CLI: `train`, S1 backends (`--s1`, `--s1-localize`), `--config`, and input encodings other than UTF-8. `detect` reports only catalog matches and says so in its summary warning.
+- `python tests/compare_impls.py` checks that both CLIs produce identical output (see [Testing](#testing)).
 
 ### S1 model server (optional)
 
