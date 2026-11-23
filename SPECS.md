@@ -1,241 +1,464 @@
-Build **nonnymizer**, a Python library and CLI that detect and classify personally identifiable information in multilingual text, then replace detected values with realistic synthetic equivalents while preserving the input format and encoding.
+Build **nonnymizer**, a library and CLI that find personally identifiable information (PII) in text, including PII hidden inside nested encodings, and mask it with realistic synthetic values while preserving the input format and every encoding layer.
 
-Use programmatic detectors for predictable patterns and **Kev**, a **Jev API-compatible local model**, for contextual entities such as names and addresses. The first implementation must validate API compatibility, classification and span localization behavior, and achievable throughput on the user's local hardware.
+Detection and masking run on a **pattern catalog**: versioned, language-neutral regex patterns with validators. A **System One (S1) model** and a **large language model (LLM)** are used to grow the catalog: the S1 model answers "is there still PII here?", and the LLM writes or amends patterns when the answer is yes. Production masking needs neither model.
+
+The first implementation is Python. A Rust implementation is planned for throughput. Shared data files (pattern catalog, codec definitions, conformance fixtures) are read by both; codec and engine logic is implemented once per language.
 
 Status: Draft implementation specification. API names, defaults, and rollout stages below are proposed design choices.
 
+## Terminology
+
+| Term | Meaning |
+| - | - |
+| S1 model | Any model served behind the System One decision API (`noul`, `choice`, `score` questions over shared state), for example Kev or Jev. The program depends on the S1 interface, never on a specific model. |
+| LLM | A general instruction-following model that proposes pattern amendments in train mode. |
+| Pattern catalog | JSON file of regex patterns, validators, and examples. Shared by all implementations. |
+| Codec catalog | The set of supported encodings and formats, each with a detector, decoder, and encoder. Definitions and test vectors are shared; code is per language. |
+| Chunk | A fixed-size slice of the input stream, default 12 KiB. |
+| Level | Depth of an encoding layer. Level 0 is the input as parsed by its top-level format; each decoded nested encoding adds one level. |
+| Node | One decoded region at one level, with a mapping back to its parent. |
+| Window | A slice of decoded text sized for one S1 request. |
+
 ## Goals and scope
 
-The library must support two operations: **detect**, which returns classified PII spans without changing the input, and **anonymize**, which replaces those spans with synthetic values of the same category.
+The program has three modes:
+
+1. **detect** — Locate PII and return categories and span locations. Never modify the input.
+2. **train** — Run test data through an S1 model and an LLM to find PII that the current pattern catalog misses, and write an amended catalog.
+3. **mask** — Replace PII found by the pattern catalog with synthetic values. No S1 model, no LLM, no network access.
 
 Initial PII categories are email addresses, IPv4 and IPv6 addresses, person names, and postal addresses. Treat IP addresses as PII for this product. Support multiple languages, including mixed-language input; publish a tested language list rather than claiming universal coverage.
 
-Required input formats are plain text, JSON, YAML, and SQL. Format support may ship incrementally, but a format is supported only when its parser, replacement escaping, and output validation are implemented. SQL support must name the supported dialects.
+Required top-level input formats are plain text (including logs and stack traces), JSON, YAML, and SQL. Format support may ship incrementally, but a format is supported only when its parser, replacement escaping, and output validation are implemented. SQL support must name the supported dialects.
 
-The product operation is called anonymization. Its implementation uses synthetic substitution and may preserve repeated-entity relationships; this alone does not establish irreversible anonymization or removal of all identifying context.
+Required nested encodings are listed in the codec catalog section. Nesting is arbitrary up to a configured depth: a URL-encoded string inside a stack trace, a Base64 block scalar inside a YAML file, JSON inside that Base64, and so on.
 
-Out of initial scope: OCR, images, audio, arbitrary binary files, execution of SQL, database migration, automatic detection of every encoding, and a guarantee of complete PII removal.
+The operation is called masking. It uses synthetic substitution and may preserve repeated-entity relationships; this alone does not establish irreversible anonymization or removal of all identifying context. Mask mode detects only what the catalog expresses. Names and addresses without a structural anchor may not be expressible as patterns; train mode measures this residual.
 
-## Functional requirements
+Out of initial scope: OCR, images, audio, arbitrary binary files, encryption, compressed payloads, execution of SQL, database migration, encodings not in the codec catalog, and a guarantee of complete PII removal.
 
-| Area | Requirement |
+## Operating modes
+
+### Mode 1: detect
+
+Input: a file or stdin, a pattern catalog, and optionally an S1 backend.
+
+1. Read the input in chunks with read-ahead (see Program execution).
+2. Build the encoding tree for each chunk and run every catalog pattern on the text of every node, at every level.
+3. Validate matches, resolve overlaps, and emit findings.
+4. If an S1 backend is configured, mask the findings in memory with placeholders and ask the S1 model whether PII remains in each window. Report positive windows as unresolved. This is the same residual check as train mode, without the LLM.
+
+Output: findings as JSON Lines on stdout or `--report`, one finding per line, then one summary line. Findings stream as chunks complete, so detect works on unbounded input.
+
+### Mode 2: train
+
+Input: test data from files, directories, or stdin; a starting pattern catalog; an S1 backend; an LLM backend.
+
+For each chunk, for each node, for each window:
+
+1. Ask the S1 model whether the window contains PII, per category. If negative, continue with the next window. If any catalog pattern matches in an S1-negative window, record the disagreement (possible S1 false negative or pattern false positive).
+2. Apply the working catalog and replace matches with **placeholders**, not synthetic values. A synthetic name is still a name, so the S1 model would flag it again. Placeholders have the form `[PII_EMAIL]`, `[PII_PERSON_NAME]`, and so on, and the S1 questions state that placeholders are not PII.
+3. Ask the S1 model again on the masked window. If negative, the catalog covers this window. Continue.
+4. If still positive, send the masked window to the LLM with the category list and the IDs and regexes of related catalog patterns. The LLM returns structured JSON: either `no_pii` (a judgement that the S1 answer is a false positive), or a list of amendments. An amendment adds a pattern or modifies an existing one, and carries a category, a regex, an optional validator, synthetic positive examples, negative examples, and a one-line rationale.
+5. Validate each amendment (see Amendment validation). Return validation errors to the LLM and retry, up to `--max-llm-attempts` (default 2).
+6. Add accepted amendments to the working catalog, so later chunks use them. Repeat from step 2, up to `--max-rounds` (default 3) per window.
+7. If the window is still positive after the last round, record it as unresolved.
+
+Output: a new catalog file (`--out`; the input catalog is never overwritten unless `--in-place` is given) and a training report. The report lists amendments with provenance, S1 false-positive judgements, disagreements, unresolved windows, and coverage metrics: the fraction of S1-positive windows before masking, after masking with the starting catalog, and after masking with the final catalog. Review of the catalog diff in version control is the acceptance gate for amendments; train mode does not need a separate review workflow.
+
+Train mode exists for test data. It sends window text to the S1 model and masked window text to the LLM, so residual PII reaches both. If either backend is remote, this is a data-handling decision for the operator (see Model backends).
+
+#### Amendment validation
+
+An amendment is accepted only if all of these hold:
+
+- It conforms to the catalog schema and uses an existing category.
+- The regex compiles in the portable dialect, cannot match the empty string, and has a bounded maximum match length (no more than the chunk size).
+- It matches at least one region in the masked window that caused the S1-positive answer.
+- Every positive example matches, every negative example does not, and the validator, if any, accepts the positive examples.
+- Positive examples are synthetic: none of them appears in the window or in the training input. Real PII must never be written into the catalog.
+- Every existing pattern's examples still pass with the amended catalog (regression), and the amendment does not match any example in the catalog's negative corpus.
+
+### Mode 3: mask
+
+Input: a file or stdin and a pattern catalog. Never uses an S1 model, an LLM, or the network.
+
+1. Read the input in chunks with read-ahead.
+2. Build the encoding tree, run the catalog on every node, validate and resolve findings.
+3. Generate a replacement for each finding, apply it in the innermost node, and re-encode through every level back to the original encoding (see Codec catalog).
+4. Validate the re-encoded output for each format and codec layer that was edited, and write it.
+
+Output: masked text on stdout or `--output`, and an optional report. `complete` status means every catalog match was replaced and every edited layer re-encoded and validated. It does not mean that the output contains no PII.
+
+## Model backends
+
+The S1 model and the LLM are behind two small interfaces. Each mode uses only the interfaces it needs; mask mode uses none.
+
+```python
+class S1:
+    def presence(self, windows: list[str], categories: list[str]) -> list[dict[str, float]]: ...
+
+class LLM:
+    def propose(self, request: ProposalRequest) -> ProposalResponse: ...
+```
+
+### S1 backends
+
+| Backend | Transport | Notes |
+| - | - | - |
+| `http` | `POST /v1/systemone` on a local or self-hosted server | System One API. One `noul` question per category, all questions for a window in one request so the server caches the state. Works for Kev, Jev, and any other server that implements the API. |
+| `bedrock` | AWS Bedrock Runtime `InvokeModel` on a configured model ARN | For an S1 model deployed on Bedrock, for example through Custom Model Import. The adapter maps presence questions to the model's request format and must return a decision probability per question. Stage 3 must verify this for the chosen model; if Bedrock cannot return usable decision probabilities for it, the backend is unsupported for that model. |
+
+S1 thresholds are configurable per category. Verify the meaning of each response field for the pinned API, and set thresholds on held-out data at the precision actually served.
+
+S1 windows are separate from I/O chunks. A 12 KiB chunk is larger than the states most S1 models were trained on, so each node is split into windows of at most `--s1-window` tokens (default 384, see the Kev reference below), with configurable overlap. A chunk is S1-positive if any of its windows is positive. Only positive windows go to the LLM, which reduces cost and PII exposure.
+
+### LLM backends
+
+| Backend | Transport | Notes |
+| - | - | - |
+| `bedrock` | Claude on AWS Bedrock through the Anthropic Python SDK (`AnthropicBedrockMantle` client) | Model ID configurable, default `anthropic.claude-opus-5-5`. Region required. Use structured outputs (`output_config.format` with the amendment JSON schema) so responses parse without string matching. Check `stop_reason` before reading content. |
+
+Other LLM providers are extension points. A first-party Anthropic API backend is the same adapter with a different client class.
+
+### Configuration and credentials
+
+Backends are configured in a TOML file (`--config`, default `./nonnymizer.toml`) and overridable by CLI flags.
+
+```toml
+[s1]
+backend = "http"                # or "bedrock"
+url = "http://127.0.0.1:8009"
+model = "kev-4b"
+window_tokens = 384
+thresholds = { person_name = 0.5, postal_address = 0.5 }
+
+[llm]
+backend = "bedrock"
+region = "eu-west-1"
+model = "anthropic.claude-opus-5-5"
+allow_remote = true
+```
+
+AWS credentials come from the standard AWS credential chain. Never put credentials in the config file. The `http` backend accepts an optional bearer token from an environment variable.
+
+### Data handling
+
+- Mask mode never opens a network connection.
+- A remote backend (Bedrock, or an `http` URL that is not loopback) is used only when its config section sets `allow_remote = true` or `--allow-remote` is given. There is no automatic fallback from a local backend to a remote one.
+- At startup, print to stderr which backends will receive input text and where.
+- Request and response bodies are never logged. Error messages name the backend and status, not content.
+
+### Reference S1 model: Kev
+
+The default S1 model for development and evaluation is **Kev**, from [jaredpalmer/kev](https://github.com/jaredpalmer/kev), served by the `http` backend.
+
+Pin the Kev 1.0 release: repository tag `kev-1.0` (commit `6b719c3c3f367295f6ef336f4f751cf5ff970abc`) and the matching Hugging Face weight revision, for example `jaredpalmer/kev-4b@v1.0` (revision `139fdd94`). Pin serving dependencies through the repository's lock file. Kev's serving runtime requires Python 3.12 or 3.13. Run the local `kev.serve` server; Kev's own hosted options (such as Modal endpoints) are not used. Do not enable `KEV_TRUNCATE_STATES`; an oversized state must fail with the server's 422 response and be reported. The server serves bf16 by default, and its probabilities differ from the fp32 evaluation path; set thresholds against the precision actually served.
+
+Kev-0.8B, 4B, and 9B were trained mostly on states of at most 384 tokens, and their validated context is 8,192 tokens. Larger S1 windows require measured evidence that quality holds. Kev documents no multilingual or PII training, so per-language quality is a go/no-go gate (see Delivery stages).
+
+Replacing Kev with another S1 model is a config change. Each S1 model needs its own pinned artifact, thresholds, and evaluation results.
+
+### Optional: S1 span localization (detect mode, experimental)
+
+The S1 API returns decisions, not spans. Detect mode may optionally localize contextual entities with the S1 model: tokenize a positive window in the program, keep exact offsets, ask independent `noul` questions for contiguous token windows (up to `--max-span-tokens`, default 8) with each candidate's text and occurrence in the question, and merge accepted adjacent candidates. Cap questions per window. Reaching a cap produces an unresolved result, not a silently skipped candidate. This feature does not affect mask mode, whose output must come from the catalog alone.
+
+## Program execution
+
+### Reading input
+
+- Input is a file or stdin. Read bytes, never the whole stream at once for streaming formats.
+- Character encoding is configurable (`--encoding`, default UTF-8). Decode incrementally. Never split a multi-byte character across chunks: move the chunk boundary back to the previous character boundary. Reject undecodable input without lossy conversion.
+- Top-level format is set with `--format` (default `text`). `text` streams. `json`, `yaml`, and `sql` must be parsed as a whole document, so they are read completely up to `--max-document` (default 256 MiB) and then chunked by string region. An input above the limit is an error, not a silent truncation.
+
+### Chunking and read-ahead
+
+Chunk size is set with `--chunk-size` (bytes; accepts `k` and `M` suffixes as multiples of 1024; default `12k`, which is 12,288 bytes).
+
+Each iteration processes chunk N with chunk N+1 as read-ahead, so a match that starts in chunk N and ends in chunk N+1 is not lost:
+
+```
+cursor = 0                                 # first input byte not yet emitted
+loop:
+    buffer = back_context + chunk[N] + chunk[N+1]
+    scan buffer (encoding tree + patterns)
+    accept findings whose span starts in [cursor, end(chunk N))
+    defer findings that start in chunk N+1 to the next iteration
+    emit_end = max(end(chunk N), end of last accepted finding)
+    write masked output for [cursor, emit_end); cursor = emit_end
+    N += 1
+```
+
+- **Back context.** The buffer starts with up to `--back-context` bytes (default 1 KiB) before `cursor`, so word boundaries and context-anchored patterns evaluate correctly. Findings that start before `cursor` were handled by an earlier iteration and are ignored.
+- **Acceptance uses the PII span**, not the whole regex match. A pattern may match leading context (for example `"email":\s*"`) while only its `pii` group is masked.
+- **Match length guarantee.** A finding of at most one chunk in length is always found. A match that ends exactly at the end of the buffer (and not at end of input) is reported as unresolved with reason `possible_truncation`.
+- **Encoded regions across chunks.** If a codec detector finds a region that starts in chunk N and continues past the buffer, the reader extends the buffer until the region ends or reaches `--max-region` (default 1 MiB). Beyond the limit, the region is scanned as plain text only and reported as unresolved.
+- **Consistency across chunks.** The replacement mapping, the S1 window state, and the working catalog (train mode) persist across chunks for the whole run.
+- **Ordering.** Output and findings are written in input order. Parallel processing of chunks is allowed only if it preserves this order and the read-ahead rules.
+
+### Per-chunk pipeline
+
+1. Build the encoding tree for the buffer: run codec detectors on the level-0 text, decode accepted regions into child nodes, and repeat on each child up to `--max-depth` (default 4).
+2. Run all catalog patterns on the text of every node at every level. Patterns run on encoded text too, so a false-positive decode never hides PII from the outer level.
+3. Validate matches (category validators), resolve overlaps, and deduplicate findings that refer to the same source bytes through different levels. Prefer the innermost validated finding.
+4. Mode-specific step: emit findings (detect), run the S1/LLM loop (train), or generate replacements and re-encode (mask).
+5. Write output and findings for `[cursor, emit_end)`.
+
+### Spans and source locations
+
+Reports must be identical between the Python and Rust implementations, so spans are byte offsets, not character offsets.
+
+- `source`: zero-based, half-open byte range in the original input. For a level-0 finding this is the exact PII span. For a nested finding it is the range of the outermost encoded region that contains it.
+- `path`: the chain of nodes from level 0 to the node holding the finding, each with its codec, the structural path where applicable (JSON pointer, YAML path, SQL statement and literal index), and its byte range in its parent.
+- `span`: byte range in the UTF-8 decoded text of the innermost node.
+
+```json
+{"category": "email", "pattern": "email.basic", "level": 2,
+ "source": [1024, 2380],
+ "path": [{"codec": "yaml", "at": "/spec/data/config"},
+          {"codec": "base64", "range": [0, 1356]}],
+ "span": [17, 34]}
+```
+
+Raw PII and replacement values are never written to reports unless the caller explicitly opts in.
+
+## Pattern catalog
+
+The pattern catalog is one JSON file. JSON is used because both Python (standard library) and Rust (`serde_json`) read and write it without extra dependencies, and train mode must write it deterministically. A JSON Schema for the catalog lives in the repository and both implementations validate against it on load.
+
+```json
+{
+  "schema": 1,
+  "categories": ["email", "ipv4", "ipv6", "person_name", "postal_address"],
+  "patterns": [
+    {
+      "id": "email.basic",
+      "category": "email",
+      "regex": "(?i)(?P<pii>[a-z0-9._%+-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,})",
+      "validator": "email",
+      "examples": {
+        "match": ["alice@example.com"],
+        "no_match": ["a@b", "user@localhost"]
+      },
+      "provenance": {"source": "human", "created": "2026-11-23"}
+    }
+  ],
+  "negative_corpus": ["Release 1.2.3.4 shipped", "see RFC 5322"]
+}
+```
+
+Rules:
+
+- **Regex dialect.** Patterns use only syntax common to RE2 and the Rust `regex` crate: no lookaround, no backreferences, no possessive or atomic groups. Flags are inline (`(?i)`, `(?m)`, `(?s)`). Both engines run in linear time, which matters because train mode accepts patterns written by an LLM. The Python implementation uses the `google-re2` binding, not the standard `re` module, so that both implementations accept the same syntax and neither can backtrack catastrophically.
+- **PII group.** If a pattern has a named group `pii`, only that group is the finding; the rest of the match is context. Otherwise the whole match is the finding.
+- **Validators** are named, built-in checks implemented in each language with shared test vectors: initially `email`, `ipv4`, `ipv6`. A pattern with an unknown validator fails catalog load.
+- **Examples** are test vectors. Both implementations run every example on load in test builds and in train mode. Examples must be synthetic.
+- **Provenance** records `source` (`human` or `llm`), creation date, and for LLM amendments the training run ID, the LLM model ID, and the rationale.
+- **Deterministic output.** Train mode writes patterns sorted by `id`, with stable key order and two-space indentation, so catalog diffs are reviewable.
+
+## Codec catalog and nested encodings
+
+### Model
+
+The input is a tree of nodes. Level 0 is the input parsed by its top-level format adapter into text regions (for a stack trace, one region; for YAML, one region per scalar). A codec detector that finds an encoded region in a node's text creates a child node one level deeper, holding the decoded content. Children can contain further encodings.
+
+Example 1, stack trace:
+
+```
+level 0  text       ...at handler(Request.java:42) GET /api?user=alice%40example.com ...
+level 1  url        user=alice@example.com
+```
+
+Example 2, YAML with a Base64 block scalar:
+
+```
+level 0  yaml       data:\n  config: |\n    eyJjb250YWN0Ijo...\n    ...
+level 1  yaml scalar (indentation and block style removed by the YAML codec)
+level 2  base64     {"contact": "bob@example.org", ...}   (decoded bytes, valid UTF-8)
+level 3  json       string value "bob@example.org"
+```
+
+### Codec entries
+
+Each codec in the catalog defines:
+
+| Field | Meaning |
 | - | - |
-| Detection | Return PII category and exact location for every accepted finding. |
-| Pattern detection | Use regex candidates plus category-specific validation for emails and IP addresses. |
-| Contextual detection | Run Kev locally to classify names and addresses and assist with locating their spans. |
-| Replacement | Generate valid synthetic values matching entity category and, where supported, language or locale. |
-| Structure | Preserve parseability, document structure, and unrelated content. |
-| Encoding | Detect HTML entities in text values, inspect decoded content, and re-encode replacements using the original encoding convention. |
-| Interfaces | Expose the same processing engine through Python and a CLI. |
-| Local processing | Keep source text, inference, and replacement mapping local; no hosted inference fallback. |
-| Uncertainty | Report unresolved or ambiguous findings explicitly; do not present incomplete processing as complete. |
+| `id` | Stable name, for example `url`, `base64`, `html_entities`. |
+| `kind` | `container` (yields several regions with structure: `json`, `yaml`, `sql`) or `transform` (one region in, one decoded value out). |
+| `mapping` | `segment` if each decoded character maps to a contiguous encoded segment (URL, HTML entities, backslash escapes, JSON string escapes), or `block` if not (Base64). |
+| `output` | `text` or `bytes`. Bytes become a text node only if they decode as strict UTF-8; otherwise the node is binary, is not scanned, and is reported. |
+| `style` | Parameters captured by the detector that the encoder needs to reproduce the original form exactly. |
+| `priority` | Order in which detectors are tried when several match the same region. |
+| `detect` | Acceptance thresholds for the detector. |
 
-## Processing pipeline
+The detector, decoder, and encoder are implemented per language. Their behavior is defined by this specification and by shared test vectors (`conformance/codecs/<id>/`), each listing an input, the expected regions and styles, the decoded values, and the expected re-encoded output after a given edit.
 
-1. Read the input with an explicit format or reliable format detection. Use a configurable character encoding, defaulting to UTF-8. Reject undecodable input without lossy conversion.
+### Initial codecs
 
-2. Parse structured input into editable text regions while retaining source locations, quoting, and escape information.
+| Codec | Kind / mapping | Detection | Style captured |
+| - | - | - | - |
+| `json` | container | Top-level format, or a nested region that parses completely as a JSON object or array | Indentation is not reformatted: edits are applied to string literals in place |
+| `yaml` | container | Top-level format only | Scalar style (plain, quoted, literal, folded), indentation, chomping |
+| `sql` | container | Top-level format only, named dialect | Quote character and escape convention per literal |
+| `json_string` | transform / segment | Inside JSON string literals, and `\"...\"` sequences in text | Which characters were `\uXXXX`-escaped; hex case |
+| `html_entities` | transform / segment | `&name;`, `&#NNN;`, `&#xHH;` sequences | Named, decimal, or hexadecimal form per character; hex case |
+| `url` | transform / segment | At least one `%HH` sequence, and decoding changes the text | `+` or `%20` for space; hex case; which characters were encoded |
+| `base64` | transform / block | Base64 alphabet run of at least 16 characters (24 if not padded) that decodes to strict UTF-8 with at least 95% printable characters | Standard or URL-safe alphabet; padding; line width; line ending; indentation is owned by the parent container |
 
-3. Decode supported encodings within each region and maintain a mapping back to the source.
+Extension points, not initial requirements: hex, quoted-printable, JWT (three Base64url segments), gzip or zlib inside Base64 (requires a decompressed-size limit), XML.
 
-4. Split logical text into bounded chunks with enough context for classification.
+### Detection rules
 
-5. Run deterministic detectors and Kev classification.
+- A region is accepted only if it **round-trips**: `encode(decode(region), style) == region`, byte for byte. A region that decodes but does not round-trip is scan-only: findings in it are reported, and mask mode marks them unresolved unless `--partial` is set.
+- When several detectors accept the same region, the highest priority wins. The losing interpretations are not decoded.
+- Decoding never runs "until the output stops changing". Depth is bounded by `--max-depth`, total decoded bytes per chunk by `--max-decoded` (default 8 times the chunk size). Reaching a limit is reported.
+- Malformed encodings are left untouched and reported.
 
-6. Locate contextual entities, validate their spans, deduplicate overlapping chunks, and resolve detector conflicts.
+### Re-encoding after an edit
 
-7. Generate replacements and apply edits through the format and encoding adapters.
+Only nodes that contain an edit are re-encoded. Nodes without edits keep their original bytes, so false-positive decodes cannot alter the output.
 
-8. Parse the result again, verify structural invariants, and return output with a processing report.
+- **Segment codecs**: encode only the replacement value and splice it into the parent at the encoded segment of the original PII span. A character of the replacement is encoded the same way as that character, or a character of the same class, was encoded in the original region; otherwise the codec default applies. Everything outside the span stays byte-for-byte identical.
+- **Block codecs**: re-encode the whole edited node with the captured style. For Base64, re-wrap at the captured line width; the parent container (for example the YAML codec) re-applies indentation.
+- **Containers**: apply edits to literals in place with format-correct escaping. Parse the edited document again and verify that structure and unrelated content are unchanged.
+- Apply edits from the innermost level outward and, within a node, from the last span to the first, so earlier offsets stay valid.
 
-The model proposes classifications and spans. Python validates locations and performs all edits; the model must not rewrite complete documents.
+HTML entity handling is required in every format. For example, `alice&#64;example.com` must be detected in its decoded form and replaced with a synthetic email whose at sign is still written `&#64;`. Define and test a deterministic policy for mixed entity styles.
 
-## Kev classification and localization experiment
+## Format preservation
 
-The required inference target is **Kev**, from [jaredpalmer/kev](https://github.com/jaredpalmer/kev). The repository documents Jev-compatible TypeSafe System One serving at `POST /v1/systemone`, with `noul` (yes/no), `choice`, and `score` questions over shared input. Use a Python adapter and local endpoint.
+Use syntax-aware parsing and source edits. Parsing and serializing an entire document is acceptable only when the caller explicitly permits formatting normalization.
 
-Pin the Kev 1.0 release: repository tag `kev-1.0` (commit `6b719c3c3f367295f6ef336f4f751cf5ff970abc`) and the matching Hugging Face weight revision, for example `jaredpalmer/kev-4b@v1.0` (revision `139fdd94`). Pin serving dependencies through the repository's lock file. Kev's serving runtime requires Python 3.12 or 3.13. Run only the local `kev.serve` server; Kev's hosted deployment options (such as Modal endpoints) are not permitted. Do not enable `KEV_TRUNCATE_STATES`; an oversized state must fail with the server's 422 response and be reported. The server serves bf16 by default, and its probabilities differ from the fp32 evaluation path; set acceptance thresholds against the precision actually served.
+For JSON, preserve value types and structure and escape replacement strings correctly. For YAML, preserve scalar semantics, indentation, quoting, and supported anchors or aliases; reject unsupported constructs. For SQL, replace supported literals with dialect-correct escaping and preserve statement structure. Do not execute input SQL. Parseability is required; database constraints such as column lengths and uniqueness require separately supplied schema constraints.
 
-Stage 1 must verify the pinned server and TypeSafe SDK integration, endpoint configuration, request and response schemas, authentication if required, timeouts, and error handling. Define PII presence and candidate-span decision questions. Python owns source offsets; do not assume a free-form entity-extraction endpoint. Confirm model licensing, language coverage, context limits, hardware requirements, and confidence behavior on the PII evaluation corpus.
-
-Start with the workflow described in the brief:
-
-1. Submit a chunk as the request state and ask separate `noul` questions for the presence of person names and postal addresses.
-
-2. If a category is detected, tokenize the chunk in Python while retaining exact character offsets.
-
-3. Submit token or contiguous token-window candidates to Kev with surrounding context. Put each candidate's text and occurrence location in its question instructions or shared state; keep a Python mapping from question identifier to the candidate's source span. The documented API does not expose question identifiers to the model.
-
-4. Select strongly supported spans, merge adjacent tokens belonging to one entity, and target those spans for replacement.
-
-Include multi-token windows: testing isolated tokens alone may miss full names and addresses or lose essential context. An unresolved positive chunk remains unresolved; a negative result on individual tokens must not silently clear it.
-
-Compare the two-stage presence-then-localization workflow with directly scoring Python-generated candidate spans in a bounded request. Use independent yes/no questions for candidates when multiple entities can coexist; use choice questions only where alternatives are mutually exclusive. Python resolves accepted candidates to exact original offsets and distinguishes repeated occurrences. Direct free-form span generation is outside the documented decision API and is not a baseline requirement.
-
-Use configurable acceptance thresholds on the appropriate returned decision probabilities. Verify the meaning of each response field for the pinned API; do not equate a choice confidence field with the selected class probability. Evaluate calibration and false-negative behavior on held-out PII data by language and category before choosing thresholds.
-
-Bound candidate generation, calls, and retries per chunk. Cap candidate window length in tokens (configurable; start at the longest expected name or address line, for example 8 tokens) and cap decision questions per chunk. A chunk of n tokens with windows up to length w yields roughly n × w candidates, so these caps dominate throughput. Kev caches the state across questions in one request, so put all of a chunk's candidate questions in as few requests as the server's token budget allows. Reaching any limit must produce an unresolved result rather than an unbounded loop or a silently skipped candidate.
-
-Evaluate pass count, precision, recall, exact span accuracy, latency, and memory use. Choose the simplest workflow that meets agreed quality targets; no fixed pass count is assumed in advance.
-
-## Chunking and source locations
-
-| Format | Initial chunking approach |
-| - | - |
-| Plain text | Paragraphs or lines, split into bounded overlapping windows when needed. |
-| JSON | String values with object paths and nearby field context. Split oversized values without losing source mapping. |
-| YAML | Scalar values with mapping or sequence context, including multiline scalars. |
-| SQL | Parsed literal values with statement and column context where available. |
-
-Chunk size and overlap must be configurable and compatible with Kev's context limit and local inference runtime. Default to about 384 tokens per chunk: Kev-0.8B, 4B, and 9B were trained mostly on states of at most 384 tokens, and their validated context is 8,192 tokens. Larger chunks require measured evidence that quality holds. Preserve enough neighboring text to recognize entities crossing chunk boundaries. Deduplicate findings by source span and category.
-
-Define spans as zero-based, half-open Python string character offsets, not byte offsets. Internally retain both decoded-region offsets and mappings to original source ranges. A finding must identify its region or structural path and original source location.
-
-Scan keys, identifiers, and comments for potentially uncovered PII. Automatic replacement in those regions requires an explicit format-specific policy because renaming them can alter semantics. Report unsupported regions rather than silently claiming the entire file was anonymized.
-
-## Format and encoding preservation
-
-Use syntax-aware parsing and source edits where practical. Parsing and serializing an entire document is acceptable only when the selected mode explicitly permits formatting normalization.
-
-For JSON, preserve value types and structure and correctly escape replacement strings. For YAML, preserve scalar semantics, indentation, quoting, and supported anchors or aliases; reject unsupported constructs. For SQL, replace supported literals with dialect-correct escaping and preserve statement structure. Do not execute input SQL. Parseability is required; database constraints such as column lengths and uniqueness require separately supplied schema constraints.
-
-HTML entity handling is required even when the surrounding file is JSON, YAML, SQL, or plain text. For example, an email stored as `alice&#64;example.com` must be detected in its decoded form and replaced with a synthetic email whose at-sign remains encoded in the same decimal-entity style.
-
-Track encoding layers in order: file character encoding, format escaping, and embedded HTML entities. Decode from the outside inward and encode replacements in reverse order. Preserve named, decimal, or hexadecimal entity conventions where applicable; define and test a deterministic policy for mixed styles.
-
-Do not repeatedly decode arbitrary text until it changes no further. Bound supported layers, preserve untouched source text, and report malformed or unsupported encodings. Additional encodings such as URL encoding or Base64 are extension points, not initial requirements.
+Scan keys, identifiers, and comments for PII. Replacing PII in those regions requires an explicit format-specific policy, because renaming them can change semantics. Report unsupported regions rather than claiming the whole file was masked.
 
 ## Replacement behavior
 
-Generate category-compatible synthetic values: email for email, IPv4 for IPv4, IPv6 for IPv6, person name for person name, and address for address. Use documented non-routable or example-value policies for network identifiers.
+`--replace synthetic` (default) generates category-compatible synthetic values: email for email, IPv4 for IPv4, IPv6 for IPv6, person name for person name, and address for address. Use documented non-routable or example-value policies for network identifiers (for example `192.0.2.0/24`, `2001:db8::/32`, `example.com`). `--replace placeholder` writes `[PII_<CATEGORY>]` tokens; train mode always uses placeholders internally.
 
-Default to consistent replacements for the same category and exact decoded value within one processing run. Do not infer that similar names identify the same person. Cross-run persistence and cross-field entity linking are optional later features.
+Default to consistent replacements for the same category and exact decoded value within one run, across chunks and across levels. Do not infer that similar names identify the same person. Cross-run persistence is an optional later feature.
 
-Allow a locale hint for synthetic names and addresses. Report unsupported locales instead of implying locale fidelity. Preserve syntactic and configured field constraints, not necessarily original character length.
+Allow a locale hint for synthetic names and addresses. Report unsupported locales instead of implying locale fidelity. Preserve syntactic and configured field constraints, not necessarily the original length. A replacement must pass the category validator.
 
-Maintain an in-memory mapping to reuse replacements and avoid accidental collisions between distinct input values where uniqueness is required. Do not log or persist the mapping by default. Deterministic seeds may be supported for reproducible tests.
+Keep the replacement mapping in memory only. Do not log or persist it by default. Support a deterministic seed for reproducible tests.
 
-Resolve overlapping detections before editing. Prefer validated specific spans over broad uncertain candidates; unresolved conflicts must be reported. Apply final source edits without invalidating remaining offsets.
+## Python and Rust implementations
 
-## Python library and CLI
+| Shared across languages (data, in the repository) | Per language (code) |
+| - | - |
+| Pattern catalog and its JSON Schema | Regex engine binding (`google-re2` in Python, `regex` crate in Rust) |
+| Codec definitions (ids, kinds, styles, priorities, detection thresholds) | Codec detectors, decoders, and encoders |
+| Validator test vectors | Validators |
+| Conformance fixtures | Chunked reader, encoding tree, span resolution, replacement generators |
+| Report JSON Schema | S1 and LLM adapters |
 
-Proposed public interface:
+Conformance fixtures (`conformance/`) contain inputs with expected detect reports and expected mask output in placeholder mode, which is byte-exact and identical across languages. Synthetic mode is checked by properties (valid category, consistent mapping, valid format), because random generators differ between languages.
+
+The Rust implementation starts with detect and mask, the throughput-critical modes. Train mode can stay Python-only: it is bounded by model latency, not by local processing. A Rust train mode is not planned until there is a measured need.
+
+## Library and CLI
+
+Proposed Python interface:
 
 ```python
-engine = Anonymizer(classifier=kev_adapter, config=config)
+catalog = Catalog.load("patterns.json")
+engine = Engine(catalog, config=config)                 # mask, detect
+engine = Engine(catalog, s1=s1, llm=llm, config=config)  # train, detect with residual check
 
-report = engine.detect(text, format="json")
-result = engine.anonymize(text, format="json")
-
-result.text
-result.findings
-result.unresolved
-result.status
+for finding in engine.detect(stream):
+    ...
+result = engine.mask(stream, out)        # result.status, result.findings, result.unresolved
+training = engine.train(stream)          # training.catalog, training.report
 ```
 
-Provide file and stream helpers around the same engine. Separate format adapters, encoding adapters, chunking, detectors, the Kev adapter, span resolution, and replacement providers so each can be tested independently.
-
-A finding includes category, original source span, structural path where applicable, detector, acceptance signal or optional confidence, language hint, and encoding metadata. Raw PII and replacement mappings must be omitted from serialized reports by default.
-
-Command name:
+The engine takes binary streams, not whole strings, because processing is chunked. Format adapters, codecs, the chunked reader, detectors, S1 and LLM adapters, span resolution, and replacement providers are separate modules that can be tested independently.
 
 ```bash
-nonnymizer detect input.json --format json --report findings.json
-nonnymizer anonymize input.sql --format sql --sql-dialect DIALECT --output sanitized.sql
-cat input.txt | nonnymizer anonymize --format text > sanitized.txt
+nonnymizer detect app.log --catalog patterns.json --report findings.jsonl
+nonnymizer detect input.yaml --format yaml --catalog patterns.json --s1 http
+nonnymizer train tests/corpus/ --catalog patterns.json --out patterns.next.json --config nonnymizer.toml
+cat app.log | nonnymizer mask --catalog patterns.json > masked.log
+nonnymizer mask input.sql --format sql --sql-dialect DIALECT --catalog patterns.json --output masked.sql
 ```
 
-Configuration covers model path and runtime, format, SQL dialect, language or locale hints, chunk limits, acceptance thresholds, call budget, and replacement policy. Machine-readable reports must be separate from transformed stdout; diagnostics go to stderr.
+Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--replace`, `--locale`, `--seed`, `--partial`, `--config`. Train options: `--out`, `--in-place`, `--max-rounds`, `--max-llm-attempts`, `--allow-remote`. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
 
-Proposed exit codes: 0 for completed processing, 1 for invalid input or processing failure, and 2 for unresolved findings or incomplete coverage. Detect mode does not fail merely because PII was found.
+Exit codes: 0 for completed processing, 1 for invalid input or processing failure, 2 for unresolved findings or incomplete coverage. Detect does not fail merely because PII was found. Train returns 2 if unresolved windows remain.
 
-Default anonymization is strict: validate the complete result before emitting transformed output. Failures or unresolved findings produce no final output unless the caller explicitly opts into partial output. Write files atomically after validation and leave source files unchanged by default.
+Mask mode is strict by default: validate each edited layer before emitting output. On a failure or unresolved finding in streaming mode, stop and write no further output, and exit 2, unless `--partial` is given. Whole-document formats are validated completely before any output is written. Write files atomically after validation, and never overwrite the input file.
 
 ## Validation and acceptance
 
-Create a labeled synthetic test corpus with positive and negative examples, exact entity spans, multiple languages, mixed-language strings, and difficult boundaries. Keep development and evaluation examples separate.
+Create a labeled synthetic test corpus with positive and negative examples, exact entity spans, multiple languages, mixed-language strings, and difficult boundaries. Keep development, training, and evaluation data separate; train mode must never see evaluation data.
 
 Required cases include:
 
 - Emails, IPv4, and IPv6, including invalid lookalikes.
-
 - Multi-token names and addresses, repeated values, ambiguous ordinary words, and non-Latin scripts.
+- PII crossing chunk boundaries, PII crossing the read-ahead boundary, PII longer than one chunk, and encoded regions crossing chunk boundaries.
+- Nested encodings at every supported depth, including the stack-trace and YAML-Base64 examples above, Base64 that decodes to JSON, and regions that look encoded but are not (English words that are valid Base64, `%` in prose).
+- Round-trip failures, mixed encoding styles, HTML named, decimal, and hexadecimal entities, and escaped entities inside structured strings.
+- Quotes, apostrophes, backslashes, YAML multiline values, SQL dialect escapes, multi-byte characters at chunk boundaries, and malformed input.
+- Train mode: S1 false positives, LLM amendments that fail each validation rule, LLM responses that do not parse, exhausted rounds, and catalog regressions.
+- Backend failures: timeouts, HTTP errors, oversized states, Bedrock throttling, and missing credentials.
 
-- Entities crossing chunk boundaries and duplicate detections from overlapping chunks.
+Acceptance requires exact expected spans on deterministic fixtures, correct category-compatible replacements, preserved repeated-value mappings, byte-identical output outside edited spans, and parseable structured output with unchanged structure. Required encoding fixtures must keep their encoding conventions. Python and Rust must produce identical results on the conformance fixtures.
 
-- HTML named, decimal, and hexadecimal entities, mixed encoded and unencoded text, and escaped entities inside structured strings.
+Measure catalog precision and recall, S1 precision and recall, and train-mode residual coverage separately by category and language. Set numerical gates after the S1 feasibility baseline and before claiming language coverage. Passing fixtures does not establish that all unseen PII will be detected.
 
-- Quotes, apostrophes, backslashes, YAML multiline values, SQL dialect escapes, and malformed input.
+Verify that mask mode makes no network calls, that remote backends are used only when allowed, and that source content is not exposed through default logs and reports.
 
-- Ambiguous model output, invalid offsets, conflicting spans, runtime failure, and exhausted call budgets.
+## Throughput benchmark
 
-Acceptance requires exact expected replacement spans on deterministic fixtures, correct category-compatible replacements, preserved repeated-value mappings, and parseable structured output with unchanged structure and unrelated content. Required encoding fixtures must retain their encoding conventions.
+The benchmark must answer: **How much source text can this machine process per second in each mode, at an acceptable detection quality?** Run it on the user's target hardware. No throughput estimate is assumed in this specification.
 
-Measure contextual precision, recall, and span accuracy separately by category and language. Set numerical quality and performance gates after the Kev feasibility baseline and before claiming supported language coverage. Passing fixtures does not establish that all unseen PII will be detected.
+Record CPU model and core count, RAM, GPU and VRAM or unified memory, OS, power mode, acceleration backend, and runtime versions. Pin the catalog version, codec set, S1 model artifact and quantization, LLM model ID, backend type and region, implementation language and version, chunk size, and corpus version.
 
-Verify that source content is not sent to external inference services or exposed through default logs and reports.
+### Workloads
 
-## Local hardware throughput benchmark
+- **mask** and **detect without S1**: the primary throughput numbers. Measure per format, per nesting depth, PII-free versus dense-PII, and catalog size. Compare Python and, later, Rust on identical inputs.
+- **detect with S1**: S1 requests per MiB, latency, and throughput, for local and Bedrock S1 backends separately.
+- **train**: S1 and LLM calls per MiB, LLM tokens and cost per MiB, rounds per window, wall-clock time, and residual coverage achieved.
 
-The benchmark must answer: **How much source text can this machine classify and anonymize per second, at an acceptable detection quality?** Run it on the user's actual target hardware. Hardware details and required workload volume remain to be supplied or collected at execution time; no throughput estimate is assumed in this specification.
-
-Record CPU model and core count, RAM, GPU and VRAM or unified memory, OS, power mode, acceleration backend, and runtime versions. Pin the Kev model artifact and quantization, Jev API version, Python adapter version, serving runtime, context size, prompts, sampling settings, and benchmark corpus version.
-
-### Measurement layers
-
-Measure the same classification workload at three layers where the integration permits:
-
-- Direct local model requests, to establish inference cost.
-
-- Requests through the Python Jev API adapter to Kev, to quantify client, transport, and response-validation overhead.
-
-- Complete library and CLI processing, including parsing, decoding, chunking, every classification and localization call, replacement, validation, and output writing.
-
-A direct-runtime measurement is a comparison baseline. The required integration uses Kev's Jev-compatible local API through the Python adapter. Clearly label unavailable measurement layers and instrument available stage timings.
-
-### Workload and configuration matrix
-
-Include PII-free, sparse-PII, and dense-PII inputs; short and long values; supported languages and mixed-language input; plain text and implemented structured formats; encoded text; and unique versus repeated entities. Use representative labeled synthetic fixtures and report results separately by workload.
-
-Compare presence screening followed by token-window localization with direct candidate-span scoring. Vary questions per request, packed versus separate questions, chunk size, overlap, concurrency, and batching where supported. Compare hardware-compatible Kev checkpoints or quantizations while holding the corpus and quality evaluation constant. Include a deterministic-detector-only baseline, clearly labeled as lacking contextual PII coverage.
-
-Measure cold model loading separately from warmed inference. Run at least three measured repetitions per selected configuration and a sustained run of at least ten minutes for finalists. Record cache behavior and distinguish uncached processing from cache-assisted results. Include queueing, retries, timeouts, memory failures, and thermal or memory-pressure degradation.
+Measure cold start separately from warm processing. Run at least three repetitions per configuration and a sustained run of at least ten minutes for finalists. Include retries, timeouts, throttling, memory pressure, and thermal degradation.
 
 ### Required metrics
 
 | Metric | Definition |
 | - | - |
-| Source throughput | Unique original input bytes successfully processed divided by total wall-clock seconds; report MiB/s and projected GiB/hour. Do not count overlap, repeated prompts, or retries as additional source input. |
-| Record throughput | Successfully completed records or documents per second, with record definition and size distribution. |
-| Latency | End-to-end p50 and p95 per record or document, including queueing; report cold-start latency separately. |
-| Model work | Requests and decision questions per source chunk and completed record; questions per request and per second; retries; input tokens where available. Report API output-token accounting separately from measured inference work, and do not use it as a proxy for source throughput. |
-| Resources | Peak RAM and VRAM or unified memory usage; CPU/GPU utilization where available. |
-| Quality and reliability | Entity precision, recall, exact-span accuracy, unresolved fraction, failure rate, and format-validation success, by language and PII category. |
+| Source throughput | Unique original input bytes successfully processed divided by total wall-clock seconds; report MiB/s and GiB/hour. Do not count read-ahead, back context, overlap, or retries as additional input. |
+| Record throughput | Completed records or documents per second, with record definition and size distribution. |
+| Latency | End-to-end p50 and p95 per record or document; cold start separately. |
+| Model work | S1 requests and questions per chunk; LLM calls, input and output tokens per chunk; retries. |
+| Resources | Peak RAM, VRAM or unified memory; CPU and GPU utilization where available. |
+| Quality and reliability | Precision, recall, exact-span accuracy, unresolved fraction, failure rate, and format-validation success, by language and category. |
 
-Report attempted volume, successfully completed volume, partial results, and failures separately. Never inflate throughput by skipping unresolved records, omitting localization calls, or relaxing quality thresholds without disclosure.
+Report attempted volume, completed volume, partial results, and failures separately. Never inflate throughput by skipping unresolved records or relaxing quality thresholds without disclosure.
 
-### Deliverables and decision gate
-
-Provide a repeatable benchmark command or script, configuration and environment manifest, machine-readable raw results, and a comparison table of quality versus throughput and memory use. Include a proposed CLI entry point such as `nonnymizer benchmark --config benchmark.yaml --report benchmark.json`.
-
-Select the fastest stable configuration that meets agreed quality requirements, and record the resulting model, runtime, chunk size, overlap, concurrency, and call budget. Establish numerical quality gates before selecting the winner; report when no candidate meets them.
-
-Use measured sustained source throughput to estimate completion time for a stated file or dataset size, with variability and cold-start overhead. Repeat full pipeline benchmarks as JSON, YAML, and SQL adapters become available and retain the selected baseline for detecting performance regressions.
+Deliver a repeatable command (`nonnymizer benchmark --config benchmark.toml --report benchmark.json`), an environment manifest, raw machine-readable results, and a quality-versus-throughput comparison. Repeat after each new format, codec, or implementation language, and keep the selected baseline for regression detection.
 
 ## Delivery stages and open decisions
 
-**Stage 1 — Kev integration feasibility.** Validate the local System One endpoint and Python adapter, pin Kev 1.0 (repository tag, weight revision, and serving runtime), and build a labeled multilingual corpus. Multilingual quality is a go/no-go gate: Kev documents no multilingual or PII/entity training, so measure presence and localization quality per language, including non-Latin scripts and mixed-language input. If a language misses the agreed gate, fine-tune from the pinned checkpoint (`--init_from`) on labeled PII data for that language, or drop it from the supported list. Implement presence screening plus token-window localization and compare it with direct candidate-span scoring. Deliver an executable prototype and a quality baseline.
+**Stage 1: Core and mask mode (Python).** Catalog schema, loader, and `google-re2` integration; email and IP patterns and validators; chunked reader with read-ahead and back context; plain-text mask and detect; synthetic and placeholder replacement; byte-offset reports; conformance fixture layout.
 
-**Stage 2 — Local hardware benchmarking.** Run the repeatable benchmark described above on the user's target machine. Quantify sustainable throughput and quality for the candidate configurations before committing to model, chunking, and concurrency defaults. Deliver raw results, a reproducible configuration, capacity estimates, and the selected operating point. Repeat end-to-end measurements after format adapters are complete.
+**Stage 2: Codec catalog.** `html_entities`, `url`, `json_string`, and `base64` codecs with round-trip detection and re-encoding; encoding tree with levels; JSON and YAML top-level formats; nested JSON. Codec test vectors.
 
-**Stage 3 — Core library and CLI.** Implement shared detection and replacement APIs, plain text processing, email and IP detectors, bounded chunking, consistent replacements, and explicit unresolved results.
+**Stage 3: S1 backends and detect residual check.** `http` backend with pinned Kev 1.0, `bedrock` backend feasibility for an S1 model, S1 windows, thresholds, and the multilingual go/no-go gate. If a language misses the gate, fine-tune from the pinned checkpoint (`--init_from`) on labeled PII data for that language, or drop it from the supported list.
 
-**Stage 4 — Format and encoding adapters.** Add JSON, YAML, and selected SQL dialect support, HTML entity handling, source mappings, escaping, and output validation. Validate each adapter before advertising support.
+**Stage 4: Train mode.** Bedrock LLM backend, amendment schema and validation, the S1/LLM loop, catalog writing, and the training report. Measure how much name and address coverage patterns can reach.
 
-**Stage 5 — Multilingual qualification.** Expand the corpus, finalize language coverage and quality gates, and document limitations and performance.
+**Stage 5: Benchmark.** Run the benchmark on target hardware; select chunk size, S1 window, and concurrency defaults.
 
-Decisions to resolve through feasibility and benchmarking: Kev 1.0 model size (0.8B, 4B, 9B, or 27B) and serving backend; adapter configuration; target hardware profile; supported languages and locales; SQL dialects and constructs; chunk and overlap defaults; acceptance thresholds; model call limits; concurrency; and quality and throughput targets.
+**Stage 6: SQL and multilingual qualification.** SQL dialects, expanded corpus, final language list and quality gates.
 
-The immediate starting point is a small Python prototype that classifies a text chunk with Kev, tokenizes positive chunks, asks Kev to identify likely name or address spans, and replaces validated spans with synthetic equivalents.
+**Stage 7: Rust implementation.** Detect and mask first, passing the shared conformance fixtures.
 
+Open decisions:
 
+- Whether a Bedrock-hosted S1 model can return usable decision probabilities, and which S1 model to deploy there.
+- Whether sending test data to Bedrock is acceptable, and in which AWS region.
+- LLM model choice and per-run cost budget for train mode.
+- Whether names and addresses need a mechanism beyond regex (for example word lists) once train mode measures the residual.
+- S1 model size and serving backend, thresholds, window size, chunk-size default confirmation, nesting depth and size limits, supported languages and locales, SQL dialects, and quality and throughput targets.

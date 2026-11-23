@@ -1,4 +1,4 @@
-"""Run with `python -m pytest tests` or `python tests/test_nonnymizer.py`. No Kev server needed."""
+"""Run with `python -m pytest tests` or `python tests/test_nonnymizer.py`. No S1 server needed."""
 
 import json
 import re
@@ -14,7 +14,7 @@ from nonnymizer.core import find_patterns  # noqa: E402
 
 
 class FakeKev:
-    """Answers like Kev would if it knew exactly which strings are names and addresses."""
+    """Answers like an S1 model would if it knew exactly which strings are names and addresses."""
 
     def __init__(self, names=(), addresses=(), present=None):
         self.names, self.addresses, self.present = set(names), set(addresses), present

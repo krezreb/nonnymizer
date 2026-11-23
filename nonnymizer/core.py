@@ -60,7 +60,7 @@ class Result:
 
 @dataclass
 class Config:
-    # ponytail: characters approximate Kev's ~384-token training length for Latin scripts; switch to Kev's tokenizer if CJK chunks run long
+    # ponytail: characters approximate the S1 model's ~384-token training length (Kev) for Latin scripts; switch to the S1 tokenizer if CJK chunks run long
     chunk_chars: int = 1500
     overlap_chars: int = 200
     presence: bool = True  # False = score candidate spans directly, without the presence question
@@ -107,7 +107,7 @@ def find_patterns(text):
     return out
 
 
-# --- chunking and Kev localization ---
+# --- chunking and S1 localization ---
 
 def chunks(text, size, overlap):
     """Yield (start, end) windows of at most `size` chars, cut at whitespace where possible."""
@@ -136,7 +136,7 @@ _TARGET = {NAME: "a person's full name", ADDRESS: "a complete postal address"}
 
 
 def locate(client, text, start, end, cfg):
-    """Find names and addresses in text[start:end] with Kev. Returns (findings, unresolved)."""
+    """Find names and addresses in text[start:end] with the S1 model. Returns (findings, unresolved)."""
     chunk = text[start:end]
     cats = [NAME, ADDRESS]
     if cfg.presence:
@@ -162,14 +162,14 @@ def locate(client, text, start, end, cfg):
         ans = client.ask(chunk, qs) if qs else {}
         hits = [Finding(c, s, e, "kev", ans[q]["noul"], text[s:e]) for q, (s, e) in spans.items() if ans[q]["noul"] >= cfg.span_threshold]
         if cfg.presence and not hits:
-            unresolved.append(Unresolved(c, start, end, "Kev reports this category present but accepted no span"))
+            unresolved.append(Unresolved(c, start, end, "S1 model reports this category present but accepted no span"))
         findings += hits
     return findings, unresolved
 
 
 def resolve(findings):
-    """Keep non-overlapping findings. Pattern detectors beat Kev; then higher score, then longer span.
-    Overlapping Kev findings of different categories are reported as conflicts."""
+    """Keep non-overlapping findings. Pattern detectors beat the S1 model; then higher score, then longer span.
+    Overlapping S1 findings of different categories are reported as conflicts."""
     order = sorted(findings, key=lambda f: (f.detector == "kev", -(f.score or 1.0), f.start - f.end, f.start))
     kept, conflicts = [], []
     for f in order:
@@ -177,7 +177,7 @@ def resolve(findings):
         if not clash:
             kept.append(f)
         elif f.detector == "kev" and any(k.detector == "kev" and k.category != f.category for k in clash):
-            conflicts.append(Unresolved(f.category, f.start, f.end, "overlaps a different-category Kev finding"))
+            conflicts.append(Unresolved(f.category, f.start, f.end, "overlaps a different-category S1 finding"))
     return sorted(kept, key=lambda f: f.start), conflicts
 
 
@@ -253,7 +253,7 @@ class Replacer:
 
 class Anonymizer:
     def __init__(self, classifier=None, config=None):
-        self.classifier = classifier  # anything with ask(state, questions), normally KevClient; None = patterns only
+        self.classifier = classifier  # anything with ask(state, questions), normally an S1 client (KevClient); None = patterns only
         self.config = config or Config()
 
     def detect(self, text, format="text"):

@@ -1,4 +1,4 @@
-"""Client for a local Kev server (TypeSafe System One API, POST /v1/systemone)."""
+"""Client for a local S1 model server, such as Kev (TypeSafe System One API, POST /v1/systemone)."""
 
 import json
 import urllib.error
@@ -6,7 +6,7 @@ import urllib.request
 
 
 class KevError(Exception):
-    """Kev call failed. Messages never include request or response bodies, which can hold PII."""
+    """S1 call failed. Messages never include request or response bodies, which can hold PII."""
 
 
 class KevClient:
@@ -31,14 +31,14 @@ class KevClient:
                 break
             except urllib.error.HTTPError as e:
                 if e.code < 500 or attempt == self.retries:
-                    raise KevError(f"Kev returned HTTP {e.code}") from None
+                    raise KevError(f"S1 server returned HTTP {e.code}") from None
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 if attempt == self.retries:
-                    raise KevError(f"Kev unreachable at {self.url}: {type(e).__name__}") from None
+                    raise KevError(f"S1 server unreachable at {self.url}: {type(e).__name__}") from None
             except (ValueError, KeyError):
-                raise KevError("Kev response is not a System One answer object") from None
+                raise KevError("S1 response is not a System One answer object") from None
         for qid, q in questions.items():
             a = answers.get(qid)
             if q["type"] == "noul" and not (isinstance(a, dict) and isinstance(a.get("noul"), (int, float)) and 0 <= a["noul"] <= 1):
-                raise KevError(f"Kev answer for question {qid!r} is missing or invalid")
+                raise KevError(f"S1 answer for question {qid!r} is missing or invalid")
         return answers
