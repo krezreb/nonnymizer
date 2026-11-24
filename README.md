@@ -161,9 +161,18 @@ python tests/veil_eval.py --dump-inputs .venv/veil-inputs
 nonny train .venv/veil-inputs --out patterns.next.json --s1 http --llm-region eu-west-1 --allow-remote
 ```
 
+### Environment variables
+
+Every `nonny` option can also be set with an environment variable named `NONNY_` plus the option name in capitals, dashes as underscores: `--ner-case lower` is `NONNY_NER_CASE=lower`, `--s1-url` is `NONNY_S1_URL`. Switches (`--partial`, `--credentials`) take `1`/`0`, `true`/`false`, `yes`/`no` or `on`/`off`; `NONNY_CATALOG` takes a list separated by `:` (`;` on Windows). The command line wins over the environment, and the environment over the configuration file. `nonny help <command>` shows each option's variable. The Rust CLI does not read them.
+
+```bash
+export NONNY_NER=en_core_web_md NONNY_NER_CASE=lower NONNY_REPLACE=placeholder
+nonny mask app.log
+```
+
 ### Configuration file
 
-Backends can be configured in `./nonnymizer.toml` (or `--config FILE`); command-line options override it.
+Backends can be configured in `./nonnymizer.toml` (or `--config FILE`); command-line options and `NONNY_` variables override it.
 
 ```toml
 [s1]

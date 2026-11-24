@@ -60,6 +60,11 @@ PII is found inside nested encodings (JSON strings, YAML scalars, SQL strings an
 Base64, URL encoding, HTML entities) and replaced in place, keeping each encoding valid.
 Run "nonny help <command>" or "nonny <command> --help" for each command's options.
 
+Every option can also be set with an environment variable: NONNY_ and the option name in
+capitals with underscores (--ner-case lower is NONNY_NER_CASE=lower). Switches take 1/0,
+true/false, yes/no or on/off; repeated options (--catalog) take a list separated by "{os.pathsep}".
+The command line wins over the environment, and the environment over the config file.
+
 {EXIT_CODES}"""
 
 FORMATS_HELP = """formats:
@@ -234,6 +239,60 @@ def _parser():
     return p
 
 
+ENV_PREFIX = "NONNY_"
+_TRUE, _FALSE = {"1", "true", "yes", "on"}, {"0", "false", "no", "off", ""}
+
+
+def _env_name(action):
+    return ENV_PREFIX + max(action.option_strings, key=len).lstrip("-").upper().replace("-", "_")
+
+
+def _env_defaults(parser):
+    """Turn NONNY_<OPTION> environment variables into option defaults; returns {dest: list} for append options,
+    applied after parsing so that the command line replaces them instead of adding to them."""
+    lists = {}
+    for action in parser._actions:
+        if not action.option_strings or isinstance(action, argparse._HelpAction):
+            continue
+        name = _env_name(action)
+        action.help = f"{action.help} [{name}]" if action.help else f"[{name}]"
+        raw = os.environ.get(name)
+        if raw is None:
+            continue
+        if action.nargs == 0:  # store_true
+            if raw.strip().lower() not in _TRUE | _FALSE:
+                parser.error(f"{name}={raw!r}: expected 1/0, true/false, yes/no or on/off")
+            action.default = raw.strip().lower() in _TRUE
+            continue
+        values = []
+        for v in raw.split(os.pathsep) if isinstance(action, argparse._AppendAction) else [raw]:
+            try:
+                v = action.type(v) if action.type else v
+            except (ValueError, TypeError, argparse.ArgumentTypeError) as e:
+                parser.error(f"{name}={raw!r}: {e}")
+            if action.choices is not None and v not in action.choices:
+                parser.error(f"{name}={raw!r}: choose from {', '.join(map(str, action.choices))}")
+            values.append(v)
+        if isinstance(action, argparse._AppendAction):
+            lists[action.dest] = values
+        else:
+            action.default = values[0]
+    return lists
+
+
+def _parse(argv=None):
+    parser = _parser()
+    args = sys.argv[1:] if argv is None else list(argv)
+    cmd = args[1] if args[:1] == ["help"] and len(args) > 1 else args[0] if args else None
+    sp = parser.get_default("_subparsers").get(cmd)  # only the command's own variables, so that help shows them too
+    lists = _env_defaults(sp) if sp else {}
+    a = parser.parse_args(args)
+    for dest, values in lists.items():
+        if getattr(a, dest, False) is None:
+            setattr(a, dest, values)
+    return parser, a
+
+
 def _load_config(a):
     path = a.config or ("nonnymizer.toml" if Path("nonnymizer.toml").exists() else None)
     if not path:
@@ -285,8 +344,7 @@ def _open_input(path):
 
 
 def main(argv=None):
-    parser = _parser()
-    a = parser.parse_args(argv)
+    parser, a = _parse(argv)
     if a.command in (None, "help"):
         topic = getattr(a, "topic", None)
         (a._subparsers[topic] if topic else parser).print_help()

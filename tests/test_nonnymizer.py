@@ -72,6 +72,33 @@ def test_ner_findings_in_layers():
     assert normalize("ÉLAN o'brien", "title") == "Élan O'brien" and normalize("İx", "lower") == "İx"  # offsets kept
 
 
+def test_env_options(tmp_path):
+    import os
+
+    from nonnymizer.cli import _parse
+
+    env = {"NONNY_REPLACE": "placeholder", "NONNY_PARTIAL": "yes", "NONNY_CHUNK_SIZE": "4k",
+           "NONNY_CATALOG": os.pathsep.join(["a.json", "b.json"]), "NONNY_NER_CASE": "title"}
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        a = _parse(["mask"])[1]
+        assert (a.replace, a.partial, a.chunk_size, a.catalog, a.ner_case) == ("placeholder", True, 4096, ["a.json", "b.json"], "title")
+        a = _parse(["mask", "--replace", "synthetic", "--catalog", "c.json"])[1]
+        assert (a.replace, a.catalog) == ("synthetic", ["c.json"])  # the command line wins
+        assert _parse(["check"])[1].catalog == ["a.json", "b.json"]
+        os.environ["NONNY_REPLACE"] = "bogus"
+        assert _parse(["check"])[1].command == "check"  # another command's variables are not read
+        try:
+            _parse(["mask"])
+            raise AssertionError("invalid choice accepted")
+        except SystemExit as e:
+            assert e.code == 2
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
 def test_catalog_examples_and_rules():
     cat = Catalog.load()
     assert cat.check_examples() == []
