@@ -364,6 +364,16 @@ def test_cli_mask_and_detect(tmp=None):
         assert main(["check"]) == 0
 
 
+def test_cli_help(capsys=None):
+    import contextlib
+    for argv, needle in (([], "exit codes:"), (["help"], "examples:"), (["help", "mask"], "--mask-keys"),
+                         (["help", "train"], "--llm-region")):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert main(argv) == 0
+        assert needle in out.getvalue(), argv
+
+
 def test_conformance_fixtures():
     files = sorted((ROOT / "conformance").rglob("*.json"))
     assert files

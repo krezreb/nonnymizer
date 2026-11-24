@@ -179,7 +179,7 @@ allow_remote = true              # required for Bedrock; nothing is sent to a re
 
 Nested encodings detected in every format: JSON strings, Base64 (including multi-line blocks and JWT segments), URL encoding, and HTML entities, up to `--max-depth` levels (default 4).
 
-Useful options: `--chunk-size` (default `12k`), `--max-region` (how far a chunk may grow to finish a statement, line, or encoded block; default `1M`), `--encoding` (default `utf-8`; the Rust CLI reads UTF-8 only), `--locale en|fr|de` for synthetic names and addresses. Run `nonny <mode> --help` (or `nonnyr <mode> --help`) for the full list.
+Useful options: `--chunk-size` (default `12k`), `--max-region` (how far a chunk may grow to finish a statement, line, or encoded block; default `1M`), `--encoding` (default `utf-8`; the Rust CLI reads UTF-8 only), `--locale en|fr|de` for synthetic names and addresses. Run `nonny` for an overview, and `nonny help <command>` or `nonny <command> --help` for every option with examples (`nonnyr <command> --help` for the Rust CLI).
 
 ### Exit codes
 

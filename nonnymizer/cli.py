@@ -43,61 +43,184 @@ def _is_loopback(url):
         return False
 
 
+EXIT_CODES = """exit codes:
+  0  complete
+  1  invalid input, configuration or catalog, or a processing failure
+  2  unresolved findings or incomplete coverage (mask output stopped unless --partial)"""
+
+OVERVIEW = f"""examples:
+  nonny mask app.log --output masked.log
+  cat app.log | nonny mask --replace placeholder
+  nonny mask dump.sql --format sql --sql-dialect mysql --credentials --output masked.sql
+  nonny detect events.jsonl --format jsonl --report findings.jsonl
+  nonny check --catalog my-patterns.json
+
+PII is found inside nested encodings (JSON strings, YAML scalars, SQL strings and comments,
+Base64, URL encoding, HTML entities) and replaced in place, keeping each encoding valid.
+Run "nonny help <command>" or "nonny <command> --help" for each command's options.
+
+{EXIT_CODES}"""
+
+FORMATS_HELP = """formats:
+  text    streamed in chunks; logs, stack traces, emails (default)
+  jsonl   streamed, cut at line ends; invalid lines are reported
+  sql     streamed, cut after statements; needs --sql-dialect
+  json    read whole (up to --max-document); keys reported only, unless --mask-keys
+  yaml    read whole; plain, quoted, literal and folded scalars are edited in place"""
+
+MASK_EPILOG = f"""examples:
+  nonny mask app.log --output masked.log
+  cat app.log | nonny mask > masked.log
+  nonny mask config.yaml --format yaml --output masked.yaml
+  nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
+  nonny mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
+  nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...
+
+Replacements are consistent within a run: the same value always gets the same
+replacement. By default an IPv4 address keeps its first octet (56.25.68.23 becomes
+56.0.0.1), emails become userN@example.com and IPv6 addresses use 2001:db8::/32.
+Masking is strict: if a finding cannot be replaced safely, output stops there and the
+exit code is 2; --partial writes the output anyway.
+
+{FORMATS_HELP}
+
+{EXIT_CODES}"""
+
+DETECT_EPILOG = f"""examples:
+  nonny detect app.log
+  nonny detect events.jsonl --format jsonl --report findings.jsonl
+  nonny detect app.log --s1 http --s1-url http://127.0.0.1:8009
+
+Output is JSON Lines: one "finding" record per match (category, pattern, encoding level,
+byte range in the input, decoding path, span in the decoded text), "unresolved" records,
+and a final "summary". Raw PII is never written to reports. Detect does not fail just
+because PII was found.
+
+{FORMATS_HELP}
+
+{EXIT_CODES}"""
+
+TRAIN_EPILOG = f"""examples:
+  nonny train tests/corpus/ --catalog patterns.json --out patterns.next.json \\
+      --s1 http --llm-region eu-west-1 --allow-remote --report training.json
+
+For each window: ask the S1 model whether there is PII, mask it with the catalog, ask
+again, and if PII remains ask the LLM to amend the catalog. Proposed patterns are
+validated (dialect, examples, negative corpus) before they are accepted. Use test data
+only: unmasked windows go to the S1 model and masked windows go to the LLM.
+Needs the Bedrock extras: pipx inject nonnymizer 'anthropic[bedrock]'
+
+{EXIT_CODES}"""
+
+CHECK_EPILOG = """examples:
+  nonny check
+  nonny check --credentials
+  nonny check --catalog my-patterns.json --catalog extra.json
+
+exit codes:
+  0  the catalog is valid and every example passes
+  1  the catalog is invalid or an example fails"""
+
+
+class _Fmt(argparse.RawDescriptionHelpFormatter):
+    def __init__(self, prog):
+        super().__init__(prog, max_help_position=32)
+
+
+def _catalog_args(p):
+    g = p.add_argument_group("catalog")
+    g.add_argument("--catalog", action="append", metavar="FILE",
+                   help="pattern catalog JSON; repeat to merge several (default: the built-in catalog)")
+    g.add_argument("--credentials", action="store_true",
+                   help="also detect credentials: passwords, API keys, tokens, private keys (opt-in)")
+
+
 def _parser():
-    p = argparse.ArgumentParser(prog="nonny", description="Find PII in nested encodings and mask it with synthetic values.")
-    sub = p.add_subparsers(dest="command", required=True)
+    p = argparse.ArgumentParser(prog="nonny", formatter_class=_Fmt, epilog=OVERVIEW,
+                                description="Find PII in logs, data files and nested encodings, and mask it.")
+    sub = p.add_subparsers(dest="command", metavar="<command>", title="commands")
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--catalog", action="append", help="pattern catalog JSON; repeat to merge several (default: built-in)")
-    common.add_argument("--credentials", action="store_true", help="also detect credentials (passwords, API keys, tokens, private keys)")
-    common.add_argument("--format", default="text", choices=FORMATS)
-    common.add_argument("--encoding", default="utf-8")
-    common.add_argument("--sql-dialect", choices=SQL_DIALECTS, help="required with --format sql")
-    common.add_argument("--config", help="TOML config with [s1] and [llm] sections (default: ./nonnymizer.toml if present)")
-    common.add_argument("--chunk-size", type=_size, default=Config.chunk_size, help="bytes per chunk; k and M suffixes (default 12k)")
-    common.add_argument("--back-context", type=int, default=Config.back_context)
-    common.add_argument("--max-region", type=_size, default=Config.max_region)
-    common.add_argument("--max-depth", type=int, default=Config.max_depth)
-    common.add_argument("--max-decoded", type=int, default=Config.max_decoded_factor, help="decoded size limit as a multiple of the scanned text")
-    common.add_argument("--max-document", type=_size, default=Config.max_document)
+    _catalog_args(common)
+    g = common.add_argument_group("input")
+    g.add_argument("--format", default="text", choices=FORMATS, help="input format (default: text); see formats below")
+    g.add_argument("--encoding", default="utf-8", help="input text encoding (default: utf-8)")
+    g.add_argument("--sql-dialect", choices=SQL_DIALECTS, help="SQL string and comment syntax; required with --format sql")
+    g.add_argument("--config", metavar="FILE",
+                   help="TOML config with [s1] and [llm] sections (default: ./nonnymizer.toml if present)")
+    g = common.add_argument_group("processing limits", "sizes accept k and M suffixes (12k, 1M)")
+    g.add_argument("--chunk-size", type=_size, default=Config.chunk_size, metavar="SIZE",
+                   help="bytes read per chunk (default: 12k)")
+    g.add_argument("--back-context", type=int, default=Config.back_context, metavar="N",
+                   help="characters kept before each chunk for context (default: %(default)s)")
+    g.add_argument("--max-region", type=_size, default=Config.max_region, metavar="SIZE",
+                   help="how far a chunk may grow to finish a line, statement or encoded block (default: 1M)")
+    g.add_argument("--max-depth", type=int, default=Config.max_depth, metavar="N",
+                   help="maximum levels of nested encodings to decode (default: %(default)s)")
+    g.add_argument("--max-decoded", type=int, default=Config.max_decoded_factor, metavar="N",
+                   help="decoded size limit, as a multiple of the scanned text (default: %(default)s)")
+    g.add_argument("--max-document", type=_size, default=Config.max_document, metavar="SIZE",
+                   help="largest json or yaml document, which is read whole (default: 256M)")
 
     s1 = argparse.ArgumentParser(add_help=False)
-    s1.add_argument("--s1", choices=["http", "bedrock"], help="S1 backend (default: [s1].backend from the config, else none)")
-    s1.add_argument("--s1-url", help="System One server URL for the http backend")
-    s1.add_argument("--s1-model", help="model name (http) or model ARN (bedrock)")
-    s1.add_argument("--s1-region", help="AWS region for the bedrock backend")
-    s1.add_argument("--s1-window", type=int, help="S1 window size in tokens (default 384; approximated as 4 characters per token)")
-    s1.add_argument("--s1-threshold", type=float)
-    s1.add_argument("--allow-remote", action="store_true", help="allow sending input text to non-local backends")
+    g = s1.add_argument_group("S1 model", "a System One model (Kev or similar) that answers whether text contains PII")
+    g.add_argument("--s1", choices=["http", "bedrock"], help="S1 backend (default: [s1].backend from the config, else none)")
+    g.add_argument("--s1-url", metavar="URL", help="System One server URL for the http backend (default: http://127.0.0.1:8009)")
+    g.add_argument("--s1-model", metavar="NAME", help="model name (http, default: kev-latest) or model ARN (bedrock)")
+    g.add_argument("--s1-region", metavar="REGION", help="AWS region for the bedrock backend")
+    g.add_argument("--s1-window", type=int, metavar="TOKENS", help="window size in tokens (default: 384, about 4 characters per token)")
+    g.add_argument("--s1-threshold", type=float, metavar="P", help="score above which a window counts as PII (default: 0.5)")
+    g.add_argument("--allow-remote", action="store_true",
+                   help="allow sending input text to non-local backends (Bedrock, remote S1 servers)")
 
-    d = sub.add_parser("detect", parents=[common, s1], help="report PII spans without changing the input")
+    d = sub.add_parser("detect", parents=[common, s1], formatter_class=_Fmt, epilog=DETECT_EPILOG,
+                       help="report PII spans as JSON Lines without changing the input",
+                       description="Report PII spans as JSON Lines without changing the input.")
     d.add_argument("input", nargs="?", help="input file (default: stdin)")
-    d.add_argument("--report", help="write JSON Lines here instead of stdout")
-    d.add_argument("--s1-localize", action="store_true", help="experimental: locate contextual entities with the S1 model")
+    g = d.add_argument_group("output")
+    g.add_argument("--report", metavar="FILE", help="write JSON Lines here instead of stdout")
+    s1_group = next(x for x in d._action_groups if x.title == "S1 model")
+    s1_group.add_argument("--s1-localize", action="store_true",
+                          help="experimental: let the S1 model locate names and addresses")
 
-    m = sub.add_parser("mask", parents=[common], help="replace catalog matches; no models, no network")
+    m = sub.add_parser("mask", parents=[common], formatter_class=_Fmt, epilog=MASK_EPILOG,
+                       help="replace PII with synthetic values or placeholders; no models, no network",
+                       description="Replace PII with synthetic values or typed placeholders, using catalog patterns only.")
     m.add_argument("input", nargs="?", help="input file (default: stdin)")
-    m.add_argument("--output", help="write here instead of stdout (atomic; nothing is written if processing stops)")
-    m.add_argument("--report", help="write JSON Lines findings here")
-    m.add_argument("--replace", default="synthetic", choices=["synthetic", "placeholder"])
-    m.add_argument("--locale", default="en")
-    m.add_argument("--partial", action="store_true", help="write output even when findings are unresolved")
-    m.add_argument("--mask-keys", action="store_true", help="also replace PII in JSON and YAML mapping keys")
+    g = m.add_argument_group("output")
+    g.add_argument("--output", metavar="FILE",
+                   help="write here instead of stdout (atomic; nothing is written if processing stops)")
+    g.add_argument("--report", metavar="FILE", help="write JSON Lines findings here")
+    g.add_argument("--replace", default="synthetic", choices=["synthetic", "placeholder"],
+                   help="synthetic: realistic fake values (default); placeholder: __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...")
+    g.add_argument("--locale", default="en", help="locale for synthetic names and addresses: en, fr, de (default: en)")
+    g.add_argument("--partial", action="store_true", help="write output even when findings are unresolved")
+    g.add_argument("--mask-keys", action="store_true", help="also replace PII in JSON and YAML mapping keys")
 
-    t = sub.add_parser("train", parents=[common, s1], help="amend the catalog with an S1 model and an LLM")
-    t.add_argument("inputs", nargs="*", help="files or directories (default: stdin)")
-    t.add_argument("--out", help="write the amended catalog here")
-    t.add_argument("--in-place", action="store_true", help="overwrite --catalog")
-    t.add_argument("--report", help="write the training report JSON here (default: stderr)")
-    t.add_argument("--llm-model")
-    t.add_argument("--llm-region")
-    t.add_argument("--llm-effort", choices=["low", "medium", "high", "xhigh", "max"])
-    t.add_argument("--max-rounds", type=int, default=3)
-    t.add_argument("--max-llm-attempts", type=int, default=2)
+    t = sub.add_parser("train", parents=[common, s1], formatter_class=_Fmt, epilog=TRAIN_EPILOG,
+                       help="amend the pattern catalog using an S1 model and an LLM on AWS Bedrock",
+                       description="Amend the pattern catalog using an S1 model and an LLM on AWS Bedrock.")
+    t.add_argument("inputs", nargs="*", metavar="input", help="files or directories of test data (default: stdin)")
+    g = t.add_argument_group("output")
+    g.add_argument("--out", metavar="FILE", help="write the amended catalog here")
+    g.add_argument("--in-place", action="store_true", help="overwrite the single --catalog file instead")
+    g.add_argument("--report", metavar="FILE", help="write the training report JSON here (default: stderr)")
+    g = t.add_argument_group("LLM", "Claude on AWS Bedrock, credentials from the standard AWS chain")
+    g.add_argument("--llm-model", metavar="ID", help="Bedrock model id (default: anthropic.claude-opus-5-5)")
+    g.add_argument("--llm-region", metavar="REGION", help="AWS region (or [llm].region in the config)")
+    g.add_argument("--llm-effort", choices=["low", "medium", "high", "xhigh", "max"], help="reasoning effort (default: high)")
+    g.add_argument("--max-rounds", type=int, default=3, metavar="N", help="amendment rounds per window (default: %(default)s)")
+    g.add_argument("--max-llm-attempts", type=int, default=2, metavar="N",
+                   help="LLM retries when a proposal fails validation (default: %(default)s)")
 
-    c = sub.add_parser("check", help="validate a catalog and run its examples")
-    c.add_argument("--catalog", action="append")
-    c.add_argument("--credentials", action="store_true")
+    c = sub.add_parser("check", formatter_class=_Fmt, epilog=CHECK_EPILOG, help="validate a catalog and run its examples",
+                       description="Validate a pattern catalog against the schema and run every pattern's examples.")
+    _catalog_args(c)
+
+    h = sub.add_parser("help", help="show help for a command", description="Show help for nonny or one of its commands.")
+    h.add_argument("topic", nargs="?", choices=["detect", "mask", "train", "check"], metavar="command",
+                   help="detect, mask, train or check")
+    p.set_defaults(_subparsers={"detect": d, "mask": m, "train": t, "check": c})
     return p
 
 
@@ -152,7 +275,12 @@ def _open_input(path):
 
 
 def main(argv=None):
-    a = _parser().parse_args(argv)
+    parser = _parser()
+    a = parser.parse_args(argv)
+    if a.command in (None, "help"):
+        topic = getattr(a, "topic", None)
+        (a._subparsers[topic] if topic else parser).print_help()
+        return 0
     try:
         catalog = Catalog.load(a.catalog, credentials=a.credentials)
     except (OSError, ValueError) as e:
