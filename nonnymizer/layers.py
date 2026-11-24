@@ -164,6 +164,14 @@ def detect_json(node, whole=False):
         json.loads(node.text)  # raises ValueError on invalid input
         _json_children(node, 0, out)
         return out
+    t = node.text.strip(_WS)
+    if len(t) > 1 and t[0] == t[-1] == '"' and "\\" in t:  # a whole JSON string literal: double json_encode
+        try:
+            json.loads(t)
+            _json_children(node, 0, out)
+            return out
+        except ValueError:
+            pass
     dec, text, i = json.JSONDecoder(), node.text, node.text.find("{")
     while i >= 0:
         try:

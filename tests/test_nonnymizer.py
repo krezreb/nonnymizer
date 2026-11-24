@@ -108,6 +108,18 @@ def test_log_with_url_json_and_jwt():
     assert json.loads(base64.urlsafe_b64decode(payload + "==")) == {"email": "user2@example.com"}  # same value, same replacement
 
 
+def test_double_json_encode():
+    inner = json.dumps(json.dumps({"email": "bob@example.org", "n": 1}))  # json_encode(json_encode($x))
+    src = json.dumps({"payload": inner, "site": 12})
+    from nonnymizer.layers import build
+
+    texts = [n.text for n in build(src, "text", 4, 1 << 20)[0].walk()]
+    assert '{"email": "bob@example.org", "n": 1}' in texts and "bob@example.org" in texts
+    out, summary, recs = mask(src)
+    assert summary["status"] == "complete" and json.loads(json.loads(json.loads(out)["payload"])) == {"email": "user1@example.com", "n": 1}
+    assert mask('say "hi \\"you\\"" now')[0] == 'say "hi \\"you\\"" now'  # quoted prose: unchanged
+
+
 def test_chunk_boundaries():
     filler = "word " * 7
     text = filler + "contact jo.doe@example.com now é " * 40 + "end"

@@ -411,6 +411,11 @@ pub fn detect_json(tree: &Tree, pidx: usize, whole: bool) -> Result<Vec<Node>, S
         json_children(tree, pidx, 0, &mut out);
         return Ok(out);
     }
+    let t = text.trim_matches(|c| " \t\r\n".contains(c));
+    if t.len() > 1 && t.starts_with('"') && t.ends_with('"') && t.contains('\\') && serde_json::from_str::<String>(t).is_ok() {
+        json_children(tree, pidx, 0, &mut out); // a whole JSON string literal: double json_encode
+        return Ok(out);
+    }
     let mut from = 0;
     while let Some(off) = text[from..].find('{') {
         let i = from + off;
