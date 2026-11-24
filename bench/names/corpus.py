@@ -108,8 +108,11 @@ OUTER = {  # where the outermost encoding sits
 }
 
 
-def _encode(pre, mid, post, enc):
-    """Encode pre + mid + post; mid stays the gold region (the whole output for base64)."""
+def _encode(pre, mid, post, enc, inner):
+    """Encode pre + mid + post; mid stays the gold region (the whole output for base64). An inner json layer is a
+    whole JSON string, quotes included; the outermost one gets its quotes from the OUTER template."""
+    if enc == "json" and inner:
+        pre, post = '"' + pre, post + '"'
     if enc == "b64":
         return "", base64.b64encode((pre + mid + post).encode()).decode(), ""
     f = (lambda v: urllib.parse.quote(v, safe="")) if enc == "url" else (lambda v: json.dumps(v)[1:-1])
@@ -135,8 +138,9 @@ def format_docs(first, last, n, seed=43):
             end = start + len(x)
         else:
             parts = ('{"name": "', json.dumps(x)[1:-1], '", "id": 4821, "role": "admin"}')
-            for enc in context.split("+"):
-                parts = _encode(*parts, enc)
+            chain = context.split("+")
+            for k, enc in enumerate(chain):
+                parts = _encode(*parts, enc, k < len(chain) - 1)
             text, start = _fill(OUTER[context.split("+")[-1]], "".join(parts))
             start, end = start + len(parts[0]), start + len(parts[0]) + len(parts[1])
         docs.append(_doc(i, text, [(start, end)], source, context, case))
