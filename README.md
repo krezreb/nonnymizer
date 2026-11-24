@@ -26,7 +26,7 @@ There are two implementations that produce identical results:
 
 ### Python CLI (pipx)
 
-Requires Python 3.11 or later. From a checkout:
+Requires Python 3.11 or later. From a checkout, `make install_python` installs (or reinstalls) the `nonny` command. The same with pipx directly:
 
 ```bash
 pipx install .                               # installs the `nonny` command
@@ -56,13 +56,15 @@ rust/target/release/nonnyr mask app.log --output masked.log
 cargo run --release --manifest-path rust/Cargo.toml -- detect app.log --credentials   # builds first if needed
 ```
 
-**Install:**
+**Install:** `make install_rust` installs (or reinstalls) `nonnyr`. The same with Cargo directly:
 
 ```bash
 cargo install --locked --path rust              # puts `nonnyr` in ~/.cargo/bin (make sure it is on PATH)
 cargo install --locked --path rust --force      # reinstall after pulling changes
 cargo uninstall nonnymizer                      # uninstall takes the package name
 ```
+
+`make uninstall` removes both commands.
 
 The Rust command is `nonnyr` and the Python command is `nonny`, so both can be installed side by side. Every `nonny` example in this README works with `nonnyr` too, except `train` and the S1 options.
 
@@ -329,6 +331,7 @@ python3 -m venv .venv
 | Path | Contents |
 | - | - |
 | `SPECS.md` | Design specification. |
+| `Makefile` | `install_python`, `install_rust`, and `uninstall` targets. |
 | `nonnymizer/` | Python package: `engine.py` (chunking, scanning, masking), `layers.py` (codecs), `catalog.py`, `s1.py`, `train.py`, `cli.py`. |
 | `nonnymizer/patterns.json`, `catalog.schema.json`, `codecs.json` | Shared data, embedded in the Rust build too. |
 | `rust/` | Rust implementation. |
