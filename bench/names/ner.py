@@ -2,12 +2,16 @@
 
     pip install spacy && python -m spacy download en_core_web_sm      # and _md, _lg, _trf
     python bench/names/ner.py [--models en_core_web_sm,en_core_web_md,en_core_web_lg,en_core_web_trf] [--limit N]
-                              [--case none,lower,title]
+                              [--case none,lower,title] [--lexicon [--words /usr/share/dict/words]]
 
 --case normalizes the text before NER, one run per mode: none (as written), lower (all lowercase), title (the first
 letter of every word uppercase, the rest lowercase). The models are trained on cased text, so this measures how much
 casing drives their decisions. Spans map back to the original text: characters whose case change would alter their
 length are left as they are.
+
+--lexicon adds the name lexicon (make_lexicon.py patterns, matched with RE2 as the product would) on its own, and
+combined with every model run: the union of both, where a lexicon span replaces the NER spans it overlaps (the
+lexicon span is the bare first and last name). Combined time is NER time plus lexicon time. Needs google-re2.
 
 Each model runs only the components NER needs (tok2vec or transformer, ner); PERSON entities are the predictions.
 Scores: exact (the predicted byte span equals the gold span) and overlap (any overlap counts, so "Mr Bradley"
@@ -103,17 +107,37 @@ def slices(docs, preds):
     return out
 
 
-def run_model(nlp, name, case, docs, batch_size, load_s):
-    import spacy
-
+def run_model(nlp, case, docs, batch_size):
+    """PERSON spans per document and the seconds NER took."""
     texts = [normalize(d["text"], case) for d in docs]
     with nlp.select_pipes(enable=[p for p in nlp.pipe_names if p in KEEP]):
         t = time.perf_counter()
         preds = [persons(doc, d["text"]) for doc, d in zip(nlp.pipe(texts, batch_size=batch_size), docs)]
-        dt = time.perf_counter() - t
+        return preds, time.perf_counter() - t
+
+
+def lexicon(cache, n_surnames, words):
+    """Name lexicon matcher: text -> byte spans, with the make_lexicon.py patterns and RE2 (as in the product)."""
+    import re2
+
+    opts = re2.Options()
+    opts.max_mem = 256 << 20  # word-list patterns overflow RE2's default 8 MiB DFA budget
+    rxs = [re2.compile(p["regex"], opts) for p in make_lexicon.build(cache, n_surnames, words)[0]["patterns"]]
+
+    def find(text):
+        return sorted({(len(text[:m.start(1)].encode()), len(text[:m.end(1)].encode())) for rx in rxs for m in rx.finditer(text)})
+    return find
+
+
+def combine(lex, ner):
+    """Union; a lexicon span replaces the NER spans it overlaps."""
+    return sorted(set(lex) | {n for n in ner if not any(_ov(n, x) for x in lex)})
+
+
+def result(label, case, docs, preds, seconds, load_s):
     chars = sum(len(d["text"]) for d in docs)
-    return {"model": name if case == "none" else f"{name} ({case})", "case": case, "spacy": spacy.__version__, "load_s": load_s, "seconds": dt, "docs_per_s": len(docs) / dt,
-            "chars_per_s": chars / dt, **score(docs, preds), "slices": slices(docs, preds),
+    return {"model": label, "case": case, "load_s": load_s, "seconds": seconds, "docs_per_s": len(docs) / seconds,
+            "chars_per_s": chars / seconds, **score(docs, preds), "slices": slices(docs, preds),
             "predictions": {d["id"]: p for d, p in zip(docs, preds)}}
 
 
@@ -148,6 +172,8 @@ def main():
     ap.add_argument("--docs", type=int, default=400, help="generated documents (plus negatives, Veil cases and examples)")
     ap.add_argument("--limit", type=int, help="run on a deterministic sample of this many corpus documents (examples always run)")
     ap.add_argument("--case", default="none", help="comma-separated: none, lower, title (one run per model and mode)")
+    ap.add_argument("--lexicon", action="store_true", help="also run the name lexicon, alone and combined with each model")
+    ap.add_argument("--words", default="/usr/share/dict/words", help="dictionary word list for the lexicon's common-word filter")
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--out", default=str(HERE / "results"))
     a = ap.parse_args()
@@ -158,6 +184,14 @@ def main():
         docs = random.Random(7).sample(docs, min(a.limit, len(docs)))
     docs += example_docs()
     results = []
+    if a.lexicon:
+        t = time.perf_counter()
+        find = lexicon(a.cache, a.surnames, a.words)
+        lex_load = time.perf_counter() - t
+        t = time.perf_counter()
+        lex = [find(d["text"]) for d in docs]
+        lex_s = time.perf_counter() - t
+        results.append(result("lexicon", "none", docs, lex, lex_s, lex_load))
     import spacy
 
     for m in a.models.split(","):
@@ -166,12 +200,17 @@ def main():
         load_s = time.perf_counter() - t
         for case in a.case.split(","):
             print(f"running {m} case={case}", file=sys.stderr)
-            results.append(run_model(nlp, m, case, docs, a.batch_size, load_s))
+            preds, dt = run_model(nlp, case, docs, a.batch_size)
+            label = m if case == "none" else f"{m} ({case})"
+            results.append(result(label, case, docs, preds, dt, load_s))
+            if a.lexicon:
+                results.append(result(f"{label} + lexicon", case, docs, [combine(x, y) for x, y in zip(lex, preds)], dt + lex_s,
+                                      load_s + lex_load))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     path = out / time.strftime("ner-%Y%m%d-%H%M%S.json")
     counts = {k: sum(1 for d in docs if d["source"] == k) for k in sorted({d["source"] for d in docs})}
-    path.write_text(json.dumps({"documents": counts, "cores": os.cpu_count(), "results": results}, indent=1) + "\n")
+    path.write_text(json.dumps({"documents": counts, "cores": os.cpu_count(), "spacy": spacy.__version__, "results": results}, indent=1) + "\n")
     print(f"documents: {len(docs)} {counts}\n")
     print(report(results, docs))
     print(f"\nfull results: {path}", file=sys.stderr)
