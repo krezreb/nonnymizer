@@ -111,12 +111,11 @@ OUTER = {  # where the outermost encoding sits
 def _encode(pre, mid, post, enc, inner):
     """Encode pre + mid + post; mid stays the gold region (the whole output for base64). An inner json layer is a
     whole JSON string, quotes included; the outermost one gets its quotes from the OUTER template."""
-    if enc == "json" and inner:
-        pre, post = '"' + pre, post + '"'
     if enc == "b64":
         return "", base64.b64encode((pre + mid + post).encode()).decode(), ""
     f = (lambda v: urllib.parse.quote(v, safe="")) if enc == "url" else (lambda v: json.dumps(v)[1:-1])
-    return f(pre), f(mid), f(post)
+    q = '"' if enc == "json" and inner else ""
+    return q + f(pre), f(mid), f(post) + q
 
 
 def _fill(tpl, x):
