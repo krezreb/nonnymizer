@@ -2,6 +2,12 @@
 
     pip install spacy && python -m spacy download en_core_web_sm      # and _md, _lg, _trf
     python bench/names/ner.py [--models en_core_web_sm,en_core_web_md,en_core_web_lg,en_core_web_trf] [--limit N]
+                              [--case none,lower,title]
+
+--case normalizes the text before NER, one run per mode: none (as written), lower (all lowercase), title (the first
+letter of every word uppercase, the rest lowercase). The models are trained on cased text, so this measures how much
+casing drives their decisions. Spans map back to the original text: characters whose case change would alter their
+length are left as they are.
 
 Each model runs only the components NER needs (tok2vec or transformer, ner); PERSON entities are the predictions.
 Scores: exact (the predicted byte span equals the gold span) and overlap (any overlap counts, so "Mr Bradley"
@@ -41,9 +47,26 @@ def example_docs():
     return docs
 
 
-def persons(doc):
-    text = doc.text
-    return [(len(text[:e.start_char].encode()), len(text[:e.end_char].encode())) for e in doc.ents if e.label_ == "PERSON"]
+def _same_len(c, mapped):
+    return mapped if len(mapped) == 1 else c
+
+
+def normalize(text, case):
+    """Change case without changing any character offset."""
+    if case == "lower":
+        return "".join(_same_len(c, c.lower()) for c in text)
+    if case == "title":
+        out, prev = [], ""
+        for c in text:
+            out.append(_same_len(c, c.lower() if prev.isalnum() or (prev and prev in "'’") else c.upper()))
+            prev = c
+        return "".join(out)
+    return text
+
+
+def persons(doc, original):
+    """PERSON entities as UTF-8 byte spans of the original (not normalized) text."""
+    return [(len(original[:e.start_char].encode()), len(original[:e.end_char].encode())) for e in doc.ents if e.label_ == "PERSON"]
 
 
 def _ov(a, b):
@@ -80,18 +103,16 @@ def slices(docs, preds):
     return out
 
 
-def run_model(name, docs, batch_size):
+def run_model(nlp, name, case, docs, batch_size, load_s):
     import spacy
 
-    t = time.perf_counter()
-    nlp = spacy.load(name)
-    load_s = time.perf_counter() - t
+    texts = [normalize(d["text"], case) for d in docs]
     with nlp.select_pipes(enable=[p for p in nlp.pipe_names if p in KEEP]):
         t = time.perf_counter()
-        preds = [persons(doc) for doc in nlp.pipe((d["text"] for d in docs), batch_size=batch_size)]
+        preds = [persons(doc, d["text"]) for doc, d in zip(nlp.pipe(texts, batch_size=batch_size), docs)]
         dt = time.perf_counter() - t
     chars = sum(len(d["text"]) for d in docs)
-    return {"model": name, "spacy": spacy.__version__, "load_s": load_s, "seconds": dt, "docs_per_s": len(docs) / dt,
+    return {"model": name if case == "none" else f"{name} ({case})", "case": case, "spacy": spacy.__version__, "load_s": load_s, "seconds": dt, "docs_per_s": len(docs) / dt,
             "chars_per_s": chars / dt, **score(docs, preds), "slices": slices(docs, preds),
             "predictions": {d["id"]: p for d, p in zip(docs, preds)}}
 
@@ -126,6 +147,7 @@ def main():
     ap.add_argument("--surnames", type=int, default=50000)
     ap.add_argument("--docs", type=int, default=400, help="generated documents (plus negatives, Veil cases and examples)")
     ap.add_argument("--limit", type=int, help="run on a deterministic sample of this many corpus documents (examples always run)")
+    ap.add_argument("--case", default="none", help="comma-separated: none, lower, title (one run per model and mode)")
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--out", default=str(HERE / "results"))
     a = ap.parse_args()
@@ -136,9 +158,15 @@ def main():
         docs = random.Random(7).sample(docs, min(a.limit, len(docs)))
     docs += example_docs()
     results = []
+    import spacy
+
     for m in a.models.split(","):
-        print(f"running {m}", file=sys.stderr)
-        results.append(run_model(m, docs, a.batch_size))
+        t = time.perf_counter()
+        nlp = spacy.load(m)
+        load_s = time.perf_counter() - t
+        for case in a.case.split(","):
+            print(f"running {m} case={case}", file=sys.stderr)
+            results.append(run_model(nlp, m, case, docs, a.batch_size, load_s))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     path = out / time.strftime("ner-%Y%m%d-%H%M%S.json")
