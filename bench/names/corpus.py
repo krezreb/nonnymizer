@@ -8,11 +8,21 @@ source    census       first and last name sampled from the lexicon's own Census
           negative     no name; dictionary pairs, product terms, identifiers that look like names
           veil         Veil corpus cases with a person_name redaction (real-world shaped)
 context   gibberish, log, prose, signature, kv, json, dense (a ~1500-character log window with one name)
+          formats (build(n_formats=...), source census or intl): sql, json_nested, jsonl, yaml, and a JSON record
+          {"name": ...} under a chain of layers, innermost first: url (urlencode), b64 (base64), json (json_encode
+          of the text as a string inside another JSON document); json+json, b64+url, b64+json, url+json, b64+url+json
 case      lower, title, upper
+
+Gold spans in encoded documents: url and json escaping are per character, so the gold span is the escaped name
+(Siob%C3%A1n, Siob\\u00e1n). Base64 hides character boundaries, so the gold span is the whole base64 run.
+
+    python bench/names/corpus.py --cache .cache [--formats 200] > corpus.jsonl    # dump the corpus
 """
 
+import base64
 import json
 import random
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +91,58 @@ def _place(r, context, x):
     return text + "".join(lines[k:]), start
 
 
+FORMATS = {  # name in a plain structured format; {x} is the name, already escaped for the format
+    "sql": "INSERT INTO `users` (`id`, `name`, `email`, `created`) VALUES (4821, '{x}', 'u4821@example.com', '2026-11-23');\n",
+    "json_nested": '{{"site": 12, "user": {{"id": 4821, "profile": {{"display_name": "{x}", "lang": "en"}}}}, "ok": true}}\n',
+    "jsonl": '{{"id": 4820, "name": "Example User", "plan": "free"}}\n{{"id": 4821, "name": "{x}", "plan": "business"}}\n'
+             '{{"id": 4822, "name": null, "plan": "free"}}\n',
+    "yaml": "users:\n  - id: 4821\n    name: {x}\n    role: admin\n    sites: [12, 14]\n",
+}
+ESCAPE = {"sql": lambda v: v.replace("'", "''"), "json_nested": lambda v: json.dumps(v)[1:-1], "jsonl": lambda v: json.dumps(v)[1:-1],
+          "yaml": lambda v: v}
+CHAINS = ["url", "b64", "json", "json+json", "b64+url", "b64+json", "url+json", "b64+url+json"]
+OUTER = {  # where the outermost encoding sits
+    "url": "2026-11-23 10:42:17 INFO [http] GET /index.php?module=API&method=Users.invite&data={x}&idSite=12 200\n",
+    "b64": "2026-11-23 10:42:17 DEBUG [api] queued job payload={x} attempt=1\n",
+    "json": '{{"event": "invite", "payload": "{x}", "site_id": 12}}\n',
+}
+
+
+def _encode(pre, mid, post, enc):
+    """Encode pre + mid + post; mid stays the gold region (the whole output for base64)."""
+    if enc == "b64":
+        return "", base64.b64encode((pre + mid + post).encode()).decode(), ""
+    f = (lambda v: urllib.parse.quote(v, safe="")) if enc == "url" else (lambda v: json.dumps(v)[1:-1])
+    return f(pre), f(mid), f(post)
+
+
+def _fill(tpl, x):
+    """Template with {x} (and {{ }} escapes) -> (text, start of x)."""
+    pre, post = (t.replace("{{", "{").replace("}}", "}") for t in tpl.split("{x}"))
+    return pre + x + post, len(pre)
+
+
+def format_docs(first, last, n, seed=43):
+    r = random.Random(seed)
+    contexts = list(FORMATS) + CHAINS
+    docs = []
+    for i in range(n):
+        source, context, case = r.choice(["census", "intl"]), r.choice(contexts), r.choice(["lower", "title", "upper"])
+        x = _case(f"{r.choice(first)} {r.choice(last)}" if source == "census" else r.choice(INTL), case)
+        if context in FORMATS:
+            x = ESCAPE[context](x)
+            text, start = _fill(FORMATS[context], x)
+            end = start + len(x)
+        else:
+            parts = ('{"name": "', json.dumps(x)[1:-1], '", "id": 4821, "role": "admin"}')
+            for enc in context.split("+"):
+                parts = _encode(*parts, enc)
+            text, start = _fill(OUTER[context.split("+")[-1]], "".join(parts))
+            start, end = start + len(parts[0]), start + len(parts[0]) + len(parts[1])
+        docs.append(_doc(i, text, [(start, end)], source, context, case))
+    return docs
+
+
 def veil_docs():
     docs = []
     for f in sorted((ROOT / "tests" / "data" / "veil").glob("*.json")):
@@ -98,8 +160,9 @@ def veil_docs():
     return docs
 
 
-def build(first, last, n=400, seed=42):
-    """first, last: the lexicon's lowercase first-name and surname lists (census names are sampled from them)."""
+def build(first, last, n=400, seed=42, n_formats=0):
+    """first, last: the lexicon's lowercase first-name and surname lists (census names are sampled from them).
+    n_formats adds structured and encoded documents after the others, which stay identical."""
     r = random.Random(seed)
     contexts = list(TEMPLATES) + ["dense"]
     docs = []
@@ -120,4 +183,21 @@ def build(first, last, n=400, seed=42):
         context, case = r.choice(contexts), r.choice(["lower", "title"])
         text, _ = _place(r, context, _case(neg, case) if case == "lower" else neg)
         docs.append(_doc(i, text, [], "negative", context, case))
-    return docs + veil_docs()
+    return docs + veil_docs() + format_docs(first, last, n_formats)
+
+
+if __name__ == "__main__":
+    import argparse
+    import os
+    import sys
+
+    import make_lexicon
+
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cache", default=os.environ.get("NAMES_CACHE", str(Path(__file__).parent / ".cache")))
+    ap.add_argument("--surnames", type=int, default=50000)
+    ap.add_argument("--docs", type=int, default=400)
+    ap.add_argument("--formats", type=int, default=200)
+    a = ap.parse_args()
+    for d in build(make_lexicon.first_names(a.cache), make_lexicon.surnames(a.cache, a.surnames), a.docs, n_formats=a.formats):
+        sys.stdout.write(json.dumps(d, ensure_ascii=False) + "\n")

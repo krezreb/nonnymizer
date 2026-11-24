@@ -170,6 +170,7 @@ def main():
     ap.add_argument("--cache", default=os.environ.get("NAMES_CACHE", str(HERE / ".cache")), help="Census list cache (make_lexicon.py)")
     ap.add_argument("--surnames", type=int, default=50000)
     ap.add_argument("--docs", type=int, default=400, help="generated documents (plus negatives, Veil cases and examples)")
+    ap.add_argument("--formats", type=int, default=200, help="structured and encoded documents (corpus.py); 0 for the original corpus")
     ap.add_argument("--limit", type=int, help="run on a deterministic sample of this many corpus documents (examples always run)")
     ap.add_argument("--case", default="none", help="comma-separated: none, lower, title (one run per model and mode)")
     ap.add_argument("--lexicon", action="store_true", help="also run the name lexicon, alone and combined with each model")
@@ -178,7 +179,7 @@ def main():
     ap.add_argument("--out", default=str(HERE / "results"))
     a = ap.parse_args()
 
-    docs = corpus.build(make_lexicon.first_names(a.cache), make_lexicon.surnames(a.cache, a.surnames), a.docs)
+    docs = corpus.build(make_lexicon.first_names(a.cache), make_lexicon.surnames(a.cache, a.surnames), a.docs, n_formats=a.formats)
     if a.limit:
         import random
         docs = random.Random(7).sample(docs, min(a.limit, len(docs)))
