@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 rust/target/
 build/
+bench/names/.cache/
