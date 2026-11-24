@@ -45,6 +45,33 @@ def detect(text, fmt="text", s1=None, **cfg):
     return list(Engine(s1=s1, config=Config(**cfg)).detect(io.BytesIO(text.encode()), fmt))
 
 
+class FakeNER:
+    """Finds the given names wherever they occur, like a NER model that knows them."""
+
+    def __init__(self, *names):
+        self.names, self.texts = names, []
+
+    def find(self, texts):
+        self.texts += texts
+        return [[(i, i + len(n)) for n in self.names for i in range(len(t)) if t.startswith(n, i)] for t in texts]
+
+
+def test_ner_findings_in_layers():
+    from nonnymizer.ner import normalize
+
+    inner = base64.b64encode(json.dumps({"name": "Martha Manley"}).encode()).decode()
+    src = f'Hello Mr Bradley; payload={inner}; {{"Martha Manley": "key", "note": "dogs"}}'
+    ner = FakeNER("Bradley", "Martha Manley")
+    recs = list(Engine(ner=ner).detect(io.BytesIO(src.encode()), "text"))
+    found = [(r["pattern"], r["source"], r["level"]) for r in recs if r["type"] == "finding"]
+    assert ("ner", [9, 16], 0) in found and any(f[0] == "ner" and f[2] == 2 for f in found), found  # inside base64 JSON
+    assert "name" not in ner.texts and "note" not in ner.texts and ner.texts.count("Martha Manley") == 1  # keys skipped
+    e = Engine(ner=FakeNER("Bradley"), config=Config())
+    out, summary = e.mask_text("Hello Mr Bradley, how was your day", "text")
+    assert summary["status"] == "complete" and "Bradley" not in out and out.startswith("Hello Mr ")
+    assert normalize("ÉLAN o'brien", "title") == "Élan O'brien" and normalize("İx", "lower") == "İx"  # offsets kept
+
+
 def test_catalog_examples_and_rules():
     cat = Catalog.load()
     assert cat.check_examples() == []

@@ -372,9 +372,10 @@ class _Reader:
 
 
 class Engine:
-    def __init__(self, catalog=None, s1=None, config=None):
+    def __init__(self, catalog=None, s1=None, config=None, ner=None):
         self.catalog = catalog or Catalog.load()
         self.s1 = s1  # anything with ask(state, questions): KevClient, BedrockS1; None = patterns only
+        self.ner = ner  # anything with find(texts) -> name spans per text: ner.SpacyNER; None = no NER
         self.config = config or Config()
         self.replacer = Replacer(self.config.locale, self.catalog.templates)
 
@@ -391,10 +392,15 @@ class Engine:
             if found:
                 allowed = self.catalog.allowed(node.text)
                 cands += [f for f in found if not allowed(f.start, f.end)]
+        if self.ner and NAME in self.catalog.categories:
+            nodes = [n for n in root.walk() if not n.key and n.text.strip()]
+            for n, spans in zip(nodes, self.ner.find([n.text for n in nodes])):
+                allowed = self.catalog.allowed(n.text)
+                cands += [Finding(NAME, "ner", n, s, e) for s, e in spans if not allowed(s, e)]
         for f in cands:
             self._push_down(f)
         by_node = {}
-        for f in sorted(cands, key=lambda f: (f.start - f.end, rank[f.pattern], f.start)):
+        for f in sorted(cands, key=lambda f: (f.start - f.end, rank.get(f.pattern, len(rank)), f.start)):
             kept = by_node.setdefault(f.node, [])
             if not any(k.start < f.end and f.start < k.end for k in kept):
                 kept.append(f)

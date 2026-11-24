@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from .catalog import Catalog, CatalogError
 from .engine import FORMATS, Config, Engine
 from .layers import SQL_DIALECTS
+from .ner import CASES
 from .kev import KevClient, KevError
 
 
@@ -75,6 +76,7 @@ MASK_EPILOG = f"""examples:
   nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
   nonny mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
   nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...
+  nonny mask app.log --ner en_core_web_md --ner-case lower   # also person names (spaCy)
 
 Replacements are consistent within a run: the same value always gets the same
 replacement. By default an IPv4 address keeps its first octet (56.25.68.23 becomes
@@ -90,6 +92,7 @@ DETECT_EPILOG = f"""examples:
   nonny detect app.log
   nonny detect events.jsonl --format jsonl --report findings.jsonl
   nonny detect app.log --s1 http --s1-url http://127.0.0.1:8009
+  nonny detect app.log --ner en_core_web_md --ner-case lower
 
 Output is JSON Lines: one "finding" record per match (category, pattern, encoding level,
 byte range in the input, decoding path, span in the decoded text), "unresolved" records,
@@ -173,7 +176,14 @@ def _parser():
     g.add_argument("--allow-remote", action="store_true",
                    help="allow sending input text to non-local backends (Bedrock, remote S1 servers)")
 
-    d = sub.add_parser("detect", parents=[common, s1], formatter_class=_Fmt, epilog=DETECT_EPILOG,
+    ner = argparse.ArgumentParser(add_help=False)
+    g = ner.add_argument_group("NER", "person names from a local spaCy model; optional, see: make install_python_ner")
+    g.add_argument("--ner", metavar="MODEL",
+                   help="spaCy model: en_core_web_md (fast) or en_core_web_trf (more accurate, slow on CPU)")
+    g.add_argument("--ner-case", default="none", choices=CASES,
+                   help="change case before NER, offsets kept: lower suits md, title suits trf (default: none)")
+
+    d = sub.add_parser("detect", parents=[common, s1, ner], formatter_class=_Fmt, epilog=DETECT_EPILOG,
                        help="report PII spans as JSON Lines without changing the input",
                        description="Report PII spans as JSON Lines without changing the input.")
     d.add_argument("input", nargs="?", help="input file (default: stdin)")
@@ -183,7 +193,7 @@ def _parser():
     s1_group.add_argument("--s1-localize", action="store_true",
                           help="experimental: let the S1 model locate names and addresses")
 
-    m = sub.add_parser("mask", parents=[common], formatter_class=_Fmt, epilog=MASK_EPILOG,
+    m = sub.add_parser("mask", parents=[common, ner], formatter_class=_Fmt, epilog=MASK_EPILOG,
                        help="replace PII with synthetic values or placeholders; no models, no network",
                        description="Replace PII with synthetic values or typed placeholders, using catalog patterns only.")
     m.add_argument("input", nargs="?", help="input file (default: stdin)")
@@ -295,6 +305,11 @@ def main(argv=None):
     try:
         conf = _load_config(a)
         s1 = _make_s1(a, conf) if a.command in ("detect", "train") else None
+        ner = None
+        if getattr(a, "ner", None):
+            from .ner import SpacyNER
+
+            ner = SpacyNER(a.ner, a.ner_case)
     except (OSError, ValueError, tomllib.TOMLDecodeError) as e:
         _err(str(e))
         return 1
@@ -303,17 +318,17 @@ def main(argv=None):
         return 1
     try:
         if a.command == "detect":
-            return _detect(a, conf, catalog, s1)
+            return _detect(a, conf, catalog, s1, ner)
         if a.command == "mask":
-            return _mask(a, conf, catalog)
+            return _mask(a, conf, catalog, ner)
         return _train(a, conf, catalog, s1)
     except (OSError, ValueError, UnicodeError, RuntimeError) as e:  # undecodable input, invalid JSON/YAML, exhausted pools
         _err(f"cannot process input: {e}")
         return 1
 
 
-def _detect(a, conf, catalog, s1):
-    engine = Engine(catalog, s1, _config(a, conf, localize=a.s1_localize))
+def _detect(a, conf, catalog, s1, ner=None):
+    engine = Engine(catalog, s1, _config(a, conf, localize=a.s1_localize), ner)
     out = open(a.report, "w", encoding="utf-8") if a.report else sys.stdout
     try:
         with _open_input(a.input) as inp:
@@ -328,11 +343,11 @@ def _detect(a, conf, catalog, s1):
     return 0 if rec["status"] == "complete" else 2
 
 
-def _mask(a, conf, catalog):
+def _mask(a, conf, catalog, ner=None):
     if a.output and a.input and Path(a.output).resolve() == Path(a.input).resolve():
         _err("--output must not overwrite the input file")
         return 1
-    engine = Engine(catalog, None, _config(a, conf, replace=a.replace, locale=a.locale, partial=a.partial, mask_keys=a.mask_keys))
+    engine = Engine(catalog, None, _config(a, conf, replace=a.replace, locale=a.locale, partial=a.partial, mask_keys=a.mask_keys), ner)
     if a.output:
         out = tempfile.NamedTemporaryFile(dir=Path(a.output).parent, delete=False)
     else:

@@ -36,6 +36,8 @@ pipx install --force .                       # reinstall after pulling changes
 pipx install --editable .                    # development: the command runs the checkout's code
 ```
 
+Person-name detection with a spaCy model (`--ner`, below) is an optional extra. `make install_python_ner` installs `nonny` with spaCy and `en_core_web_md`; `make install_python_ner NER_MODEL=en_core_web_trf NER_TORCH=cpu` installs the transformer model with the CPU build of torch.
+
 ### Rust CLI
 
 The Rust CLI, `nonnyr` (`rust/`), has the same `detect`, `mask`, and `check` commands, options, and output as the Python CLI, and is about 10–60 times faster. It builds to a single binary that needs only the standard system libraries (libc, libgcc) at run time.
@@ -128,6 +130,17 @@ With an S1 backend, detect also asks the model whether PII remains after the cat
 nonny detect app.log --s1 http --s1-url http://127.0.0.1:8009 --report findings.jsonl
 nonny detect app.log --s1 http --s1-localize        # experimental: let the S1 model locate names and addresses
 ```
+
+### Person names (NER)
+
+Catalog patterns cannot find a bare name like `brent lovelace`. With `--ner MODEL`, detect and mask also run a local spaCy named entity recognition model on every decoded layer (JSON and YAML mapping keys excepted) and report its PERSON entities as `person_name` findings with pattern `ner`. Nothing leaves the machine.
+
+```bash
+nonny mask app.log --ner en_core_web_md --ner-case lower      # fast: ~170 documents/s on one CPU core
+nonny mask app.log --ner en_core_web_trf --ner-case title     # more accurate, ~7 documents/s on CPU
+```
+
+`--ner-case` changes the case of the text the model sees (offsets are kept): the models rely on capital letters, and the settings above scored best in `bench/names` (overlap F1 0.87 and 0.95 with the name lexicon, 0.76 and 0.93 without). The Rust CLI has no NER.
 
 ### Train
 

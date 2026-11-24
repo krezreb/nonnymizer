@@ -35,10 +35,11 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parents[1])]  # corpus, make_lexicon; nonnymizer (--layers)
+sys.path[:0] = [str(HERE), str(HERE.parents[1])]  # corpus, make_lexicon; nonnymizer
 
 import corpus  # noqa: E402
 import make_lexicon  # noqa: E402
+from nonnymizer.ner import normalize  # noqa: E402
 
 # (text, names that must be found); hand-written cases with the gold value as it appears in the text
 EXAMPLES = [
@@ -57,23 +58,6 @@ def example_docs():
         gold = [[len(text[:s].encode()), len(text[:e].encode())] for s, e in spans]
         docs.append({"id": f"example-{i}", "text": text, "gold": gold, "source": "example", "context": "example", "case": "as-is"})
     return docs
-
-
-def _same_len(c, mapped):
-    return mapped if len(mapped) == 1 else c
-
-
-def normalize(text, case):
-    """Change case without changing any character offset."""
-    if case == "lower":
-        return "".join(_same_len(c, c.lower()) for c in text)
-    if case == "title":
-        out, prev = [], ""
-        for c in text:
-            out.append(_same_len(c, c.lower() if prev.isalnum() or (prev and prev in "'’") else c.upper()))
-            prev = c
-        return "".join(out)
-    return text
 
 
 def layer_nodes(docs, layers):
