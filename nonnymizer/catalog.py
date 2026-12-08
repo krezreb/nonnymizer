@@ -143,7 +143,19 @@ def _date(text, s, e):
     return None
 
 
-VALIDATORS = {"email": _email, "ipv4": _ipv4, "ipv6": _ipv6, "phone": _phone, "luhn": _luhn, "iban": _iban, "date": _date}
+def _ssn(text, s, e):
+    """US Social Security number: area 001-899 except 666, group 01-99, serial 0001-9999; not part of a longer
+    number (1-800-55-1234)."""
+    d = "".join(c for c in text[s:e] if c.isdigit())
+    if len(d) != 9 or not _boundary(text, s, e, "-"):
+        return None
+    if d[:3] in ("000", "666") or d[0] == "9" or d[3:5] == "00" or d[5:] == "0000":
+        return None
+    return e
+
+
+VALIDATORS = {"email": _email, "ipv4": _ipv4, "ipv6": _ipv6, "phone": _phone, "luhn": _luhn, "iban": _iban, "date": _date,
+              "ssn": _ssn}
 
 
 # --- minimal JSON Schema interpreter for the keywords catalog.schema.json uses ---
@@ -201,15 +213,20 @@ SYNTHETIC_VARS = {
     "date_of_birth": {"date"},
     "payment_card": {"digits"},
     "iban": {"digits"},
+    "ssn": {"digits"},
 }
 # variables taken from the original value; a template's counter runs separately for each combination of them
 ORIGINAL_VARS = {"local", "domain", "o1", "o2", "o3", "o4"}
 
 
 def template_errors(kind, category, template):
-    allowed = {"n"} | (SYNTHETIC_VARS.get(category, set()) if kind == "synthetic" else set())
-    return [f"replace.{kind}.{category}: unknown variable {{{v}}} (allowed: {', '.join(sorted(allowed))})"
+    """Hash templates take only {hash}, and need it: a token without it could not be told apart from another value's."""
+    allowed = {"hash"} if kind == "hash" else {"n"} | (SYNTHETIC_VARS.get(category, set()) if kind == "synthetic" else set())
+    errs = [f"replace.{kind}.{category}: unknown variable {{{v}}} (allowed: {', '.join(sorted(allowed))})"
             for v in TEMPLATE_VAR.findall(template) if v not in allowed]
+    if kind == "hash" and "{hash}" not in template:
+        errs.append(f"replace.hash.{category}: the template needs {{hash}}")
+    return errs
 
 
 # --- catalog ---
@@ -273,7 +290,7 @@ class Catalog:
         self.data = data
         self.patterns = []
         ids = set()
-        self.templates = {kind: dict(data.get("replace", {}).get(kind, {})) for kind in ("synthetic", "placeholder")}
+        self.templates = {kind: dict(data.get("replace", {}).get(kind, {})) for kind in ("synthetic", "placeholder", "hash")}
         for kind, tmap in self.templates.items():
             for cat, tpl in tmap.items():
                 if cat not in data["categories"]:

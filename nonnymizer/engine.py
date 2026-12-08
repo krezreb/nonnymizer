@@ -2,17 +2,20 @@
 
 import bisect
 import codecs
+import hmac
 import io
 import ipaddress
 import json
 import re
+import secrets
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as _with
 
+import re2
 import yaml
 
 from . import s1 as s1mod
-from .catalog import TEMPLATE_VAR, Catalog, _luhn_ok
+from .catalog import TEMPLATE_VAR, Catalog, Pattern, _luhn_ok
 from .kev import KevError
 from .layers import DEFS, SQL_DIALECTS, EncodeError, build, encode_block, encode_piece, encode_yaml_plain, sql_skeleton
 
@@ -29,7 +32,8 @@ class Config:
     max_depth: int = 4
     max_decoded_factor: int = 8  # decoded bytes per scan, as a multiple of the scanned text
     max_document: int = 256 << 20  # json and yaml are read whole
-    replace: str = "synthetic"  # or "placeholder"
+    replace: str = "synthetic"  # or "placeholder", "hash"; "unmask" puts keymap tokens back (see unmasker)
+    hash_key: str | None = None  # HMAC key for hash tokens; None: a random key for this run
     locale: str = "en"
     partial: bool = False
     s1_window: int = 1500  # characters; ~384 tokens for Latin scripts
@@ -101,25 +105,50 @@ _TEST_NETS = ("192.0.2", "198.51.100", "203.0.113")  # RFC 5737 documentation ra
 _IPV4_POOLS = ((int(ipaddress.IPv4Address("198.18.0.1")), (1 << 17) - 2), (int(ipaddress.IPv4Address("240.0.0.1")), (1 << 28) - 2))
 
 
+def _base36(x, size):
+    """The last `size` base-36 digits of x."""
+    out = ""
+    for _ in range(size):
+        x, r = divmod(x, 36)
+        out = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + out
+    return out
+
+
 class Replacer:
     """Consistent replacements per (mode, category, exact value) within one run, rendered from the catalog's templates.
     The mapping stays in memory. Synthetic values never repeat for different originals and avoid values seen in
-    the input; placeholders repeat unless their template numbers them with {n}."""
+    the input; placeholders repeat unless their template numbers them with {n}. Hash tokens are keyed with
+    hash_key, so they are stable across runs only with the same key; `owner` maps each token to its original
+    (the keymap that unmask reads)."""
 
-    def __init__(self, locale, templates=None):
+    def __init__(self, locale, templates=None, hash_key=None):
         self.warnings = []
         if locale not in LOCALES:
             self.warnings.append(f"locale {locale!r} not supported; names and addresses use 'en' (supported: {', '.join(LOCALES)})")
             locale = "en"
         self.firsts, self.lasts, self.addr_fmt, self.streets, self.cities = LOCALES[locale]
-        self.templates = templates or {"synthetic": {}, "placeholder": {}}
+        self.templates = templates or {"synthetic": {}, "placeholder": {}, "hash": {}}
         self.mapping, self.used, self.avoid, self.counts = {}, set(), set(), Counter()
+        self.hash_key, self.owner = hash_key or secrets.token_hex(16), {}
 
     def __call__(self, category, value, mode="synthetic"):
+        if mode == "unmask":
+            return self.owner[value]
         key = (mode, category, value)
         if key in self.mapping:
             return self.mapping[key]
-        if mode == "placeholder":
+        if mode == "hash":
+            # HMAC-SHA256 of "category\0value", first 8 bytes as a big-endian integer, its last 6 base-36 digits;
+            # a token another value already owns gets one more digit, up to 12. Same in rust/src/engine.rs.
+            tpl = self.templates.get("hash", {}).get(category) or f"__{category.upper()}_{{hash}}__"
+            msg = f"{category}\0{value}".encode("utf-8", "surrogatepass")
+            x = int.from_bytes(hmac.digest(self.hash_key.encode(), msg, "sha256")[:8], "big")
+            new = next((t for t in (tpl.replace("{hash}", _base36(x, k)) for k in range(6, 13))
+                        if self.owner.get(t, value) == value), None)
+            if new is None:
+                raise RuntimeError(f"hash {category} tokens collide")
+            self.owner[new] = value
+        elif mode == "placeholder":
             tpl = self.templates["placeholder"].get(category) or f"__{category.upper()}__"
             if "{n}" not in tpl:
                 return tpl
@@ -377,7 +406,7 @@ class Engine:
         self.s1 = s1  # anything with ask(state, questions): KevClient, BedrockS1; None = patterns only
         self.ner = ner  # anything with find(texts) -> name spans per text: ner.SpacyNER; None = no NER
         self.config = config or Config()
-        self.replacer = Replacer(self.config.locale, self.catalog.templates)
+        self.replacer = Replacer(self.config.locale, self.catalog.templates, self.config.hash_key)
 
     # --- scanning ---
 
@@ -540,7 +569,8 @@ class Engine:
     # --- rendering ---
 
     def _repl(self, mode):
-        """synthetic and placeholder render the catalog's templates; internal is the fixed [PII_X] marker S1 checks use."""
+        """synthetic, placeholder and hash render the catalog's templates; unmask looks tokens up in the keymap;
+        internal is the fixed [PII_X] marker S1 checks use."""
         if mode == "internal":
             return lambda f: placeholder(f.category)
         return lambda f: self.replacer(f.category, f.text, mode)
@@ -722,3 +752,20 @@ class Engine:
         out = io.BytesIO()
         summary = self.mask(io.BytesIO(text.encode("utf-8")), out, fmt, "utf-8", replace)
         return (None if summary["output"] == "stopped" else out.getvalue().decode("utf-8")), summary
+
+
+_TOKENS_MEM = 1 << 28  # RE2's default 8 MiB fits about 20k tokens; this fits well over 100k
+
+
+def unmasker(tokens, config=None):
+    """An engine whose mask() puts back the originals of a keymap's tokens ({token: original}), re-encoding every
+    layer like mask does. Tokens in keys are restored too; a token that cannot be is left in place and reported."""
+    catalog = Catalog({"schema": 1, "categories": ["token"], "patterns": []})
+    if tokens:
+        o = re2.Options()
+        o.max_mem = _TOKENS_MEM
+        rx = re2.compile("|".join(re2.escape(t) for t in sorted(tokens, key=len, reverse=True)), o)
+        catalog.patterns.append(Pattern({"id": "keymap", "category": "token"}, rx, 0))
+    engine = Engine(catalog, config=_with(config or Config(), replace="unmask", mask_keys=True, partial=True))
+    engine.replacer.owner = dict(tokens)
+    return engine

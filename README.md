@@ -1,26 +1,28 @@
 # nonnymizer
 
-nonnymizer finds personal data (email and IP addresses, phone numbers, dates of birth, payment card numbers, IBANs, person names, postal addresses) and, optionally, credentials (passwords, API keys, tokens, private keys) in logs, stack traces, JSON, JSON Lines, YAML, and SQL dumps, including data hidden inside nested encodings such as a URL-encoded string in a stack trace or JSON inside a Base64 block in a YAML file. It reports where the data is, or replaces it with realistic synthetic values and re-encodes every layer, so the output keeps its format.
+nonnymizer finds personal data (email and IP addresses, phone numbers, dates of birth, payment card numbers, IBANs, US Social Security numbers, person names, postal addresses) and, optionally, credentials (passwords, API keys, tokens, private keys) in logs, stack traces, JSON, JSON Lines, YAML, and SQL dumps, including data hidden inside nested encodings such as a URL-encoded string in a stack trace or JSON inside a Base64 block in a YAML file. It reports where the data is, or replaces it with realistic synthetic values and re-encodes every layer, so the output keeps its format.
 
 ```console
 $ echo 'GET /login?user=alice%40example.com from 198.51.100.7' | nonny mask
 GET /login?user=user1%40example.com from 198.0.0.1
 ```
 
-There are three modes:
+There are five modes:
 
 | Mode | What it does | Models | Network |
 | - | - | - | - |
 | `detect` | Reports PII locations as JSON Lines; never changes the input. Can ask an S1 model whether PII remains after the patterns. | Optional S1 | Only to a configured S1 backend |
-| `mask` | Replaces every catalog match with a synthetic value (or a placeholder). | None | Never |
+| `mask` | Replaces every catalog match with a synthetic value, a placeholder, or a hash token. | None | Never |
+| `unmask` | Puts the original values back in place of hash tokens, from a keymap. | None | Never |
+| `reverse` | Masks the input with hash tokens, pipes it to a command (an LLM client, say), and unmasks the command's output. | None | Only what the command does |
 | `train` | Runs test data through an S1 model and an LLM to find PII the catalog misses, and writes an amended catalog. | S1 and LLM | To the configured backends |
 
 Detection is driven by a **pattern catalog**: a JSON file of regular expressions, validators, examples, and an allowlist. The S1 model and LLM are used only to grow that catalog. See [SPECS.md](SPECS.md) for the full design.
 
 There are two implementations that produce identical results:
 
-- **Python** (`nonnymizer/`), command `nonny`: all three modes.
-- **Rust** (`rust/`), command `nonnyr`: `detect`, `mask`, and `check`, about 10–60 times faster. No S1 backend and no `train`.
+- **Python** (`nonnymizer/`), command `nonny`: all five modes.
+- **Rust** (`rust/`), command `nonnyr`: `detect`, `mask`, and `check`, about 10–60 times faster. No S1 backend, no `train`, `unmask` or `reverse`.
 
 ## Installation
 
@@ -80,7 +82,7 @@ cargo test --release --manifest-path rust/Cargo.toml   # shared conformance fixt
 
 - The built-in catalogs (`nonnymizer/patterns.json`, `nonnymizer/credentials.json`), the catalog schema, and `nonnymizer/codecs.json` are compiled into the binary. Rebuild after changing them, or pass edited copies with `--catalog` at run time without rebuilding.
 - The binary does not need the repository after it is built; copy it to another machine with the same OS and CPU architecture.
-- Not in the Rust CLI: `train`, S1 backends (`--s1`, `--s1-localize`), `--config`, and input encodings other than UTF-8. `detect` reports only catalog matches and says so in its summary warning.
+- Not in the Rust CLI: `train`, `unmask`, `reverse`, S1 backends (`--s1`, `--s1-localize`), `--config`, and input encodings other than UTF-8. `detect` reports only catalog matches and says so in its summary warning.
 - `python tests/compare_impls.py` checks that both CLIs produce identical output (see [Testing](#testing)).
 
 ### S1 model server (optional)
@@ -105,6 +107,7 @@ nonny mask config.yaml --format yaml --output masked.yaml
 nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
 nonny mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
 nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ... instead of synthetic values
+nonny mask app.log --replace hash            # __EMAIL_ADDRESS_blvdmq__, __FULL_NAME_e2g478__, ...
 ```
 
 - Replacements are consistent within a run: the same value always gets the same replacement, across chunks and encoding layers.
@@ -112,6 +115,35 @@ nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS_
 - Masking is strict. If a finding cannot be replaced safely (for example, it is inside a JSON key, or a replacement would break the encoding), output stops at that point and the exit code is 2. `--partial` writes the output anyway and reports what was left.
 - `--output` is written atomically and is never written if processing stops. The input file is never overwritten.
 - Mask mode never uses a model or the network.
+
+### Hash tokens
+
+`--replace hash` replaces each value with a token such as `__FULL_NAME_e2g478__`: a keyed hash (HMAC-SHA256) of the value. The same value gets the same token in every run that uses the same key, so tokens can be compared across files and days, but nobody without the key can confirm a guessed value by hashing it.
+
+```bash
+export NONNY_HASH_KEY=$(openssl rand -hex 16)          # keep it secret; without a key, each run picks a random one
+nonny mask app.log --replace hash --output masked.log
+nonny mask app.log --replace hash --keymap map.json    # also save every token with its original value
+nonny unmask reply.txt --keymap map.json               # put the original values back
+```
+
+The keymap holds the PII in the clear (and the key), so it is written with mode 0600; keep it on the trusted side. When it exists, mask reuses its key and tokens. Unmask restores only the tokens in the keymap, re-encoding every layer (a value restored inside a JSON string is escaped), and leaves the rest of the text as it is. Prefer `NONNY_HASH_KEY` to `--hash-key`, which other users can see in the process list.
+
+### Reverse: send data to a service you do not trust with PII
+
+`nonny reverse` masks its input with hash tokens, runs a command with the masked text on its stdin, and puts the original values back into the command's stdout. The command, and any service it calls, sees only tokens; you see the reply in the clear.
+
+```bash
+nonny reverse -- llm -m claude 'Summarize this ticket and draft a reply' < ticket.txt
+nonny reverse ticket.txt --ner en_core_web_md --keymap chat.json -- llm -c 'Reply to the customer'
+nonny reverse request.json --format json -- curl -s https://api.example/v1/x --data-binary @-
+```
+
+- Everything after `--` is the command. Its stderr is passed through unchanged; its stdout is read as text, so JSON in it is unescaped and re-escaped correctly.
+- If masking is not complete (a finding that cannot be replaced), the command is not run and the exit code is 2.
+- The mapping stays in memory, unless `--keymap` is given: then the same value keeps its token over several calls, for example the turns of a conversation.
+- Only what the catalog finds is masked. Add `--ner` for person names, and `--credentials` for passwords and keys; run `nonny detect` on a sample first to see what is found.
+- The exit code is the command's own when it fails (its output is still unmasked and written).
 
 ### Detect
 
@@ -163,7 +195,7 @@ nonny train .venv/veil-inputs --out patterns.next.json --s1 http --llm-region eu
 
 ### Environment variables
 
-Every `nonny` option can also be set with an environment variable named `NONNY_` plus the option name in capitals, dashes as underscores: `--ner-case lower` is `NONNY_NER_CASE=lower`, `--s1-url` is `NONNY_S1_URL`. Switches (`--partial`, `--credentials`) take `1`/`0`, `true`/`false`, `yes`/`no` or `on`/`off`; `NONNY_CATALOG` takes a list separated by `:` (`;` on Windows). The command line wins over the environment, and the environment over the configuration file. `nonny help <command>` shows each option's variable. The Rust CLI does not read them.
+Every `nonny` option can also be set with an environment variable named `NONNY_` plus the option name in capitals, dashes as underscores: `--ner-case lower` is `NONNY_NER_CASE=lower`, `--s1-url` is `NONNY_S1_URL`. Switches (`--partial`, `--credentials`) take `1`/`0`, `true`/`false`, `yes`/`no` or `on`/`off`; `NONNY_CATALOG` takes a list separated by `:` (`;` on Windows). The command line wins over the environment, and the environment over the configuration file. `nonny help <command>` shows each option's variable. The Rust CLI reads only `NONNY_HASH_KEY`.
 
 ```bash
 export NONNY_NER=en_core_web_md NONNY_NER_CASE=lower NONNY_REPLACE=placeholder
@@ -228,7 +260,8 @@ Each category has a synthetic template and a placeholder template in the catalog
     "phone_number": "{digits}",
     "date_of_birth": "{date}",
     "payment_card": "{digits}",
-    "iban": "{digits}"
+    "iban": "{digits}",
+    "ssn": "{digits}"
   },
   "placeholder": {
     "email": "__EMAIL_ADDRESS__",
@@ -242,14 +275,21 @@ Each category has a synthetic template and a placeholder template in the catalog
     "date_of_birth": "__DATE_OF_BIRTH__",
     "payment_card": "__PAYMENT_CARD__",
     "iban": "__IBAN__",
+    "ssn": "__SSN__",
     "credential": "__CREDENTIAL__"
+  },
+  "hash": {
+    "email": "__EMAIL_ADDRESS_{hash}__",
+    "person_name": "__FULL_NAME_{hash}__",
+    ...
   }
 }
 ```
 
 | Variable | Categories | Value |
 | - | - | - |
-| `{n}` | all, including placeholders | 1, 2, 3, ... for each distinct original value |
+| `{n}` | all, including placeholders (not hash) | 1, 2, 3, ... for each distinct original value |
+| `{hash}` | hash templates only, and required there | 6 characters `0-9a-z` from a keyed hash of the value; 7 or more if 6 would collide with another value's token |
 | `{local}`, `{domain}` | `email` | Parts of the original address |
 | `{o1}` … `{o4}` | `ipv4` | Octets of the original address |
 | `{host8}`, `{host16}`, `{host24}` | `ipv4` | The counter as the last 1, 2, or 3 octets: `1`, `0.1`, `0.0.1`, ... |
@@ -257,7 +297,7 @@ Each category has a synthetic template and a placeholder template in the catalog
 | `{nhex}` | `ipv6` | The counter in hexadecimal |
 | `{full}`, `{first}`, `{last}` | `person_name`, `first_name`, `last_name` | Synthetic names from the `--locale` lists |
 | `{address}`, `{number}`, `{street}`, `{city}` | `postal_address` | Synthetic address parts from the `--locale` lists |
-| `{digits}` | `phone_number`, `payment_card`, `iban` | The original with its digits replaced by the counter; separators and letters stay. Phone numbers keep the country code or leading `0`; card numbers get a valid Luhn check digit; IBANs keep the country code and get valid check digits |
+| `{digits}` | `phone_number`, `payment_card`, `iban`, `ssn` | The original with its digits replaced by the counter; separators and letters stay. Phone numbers keep the country code or leading `0`; card numbers get a valid Luhn check digit; IBANs keep the country code and get valid check digits; SSNs start with `000`, an area never issued |
 | `{date}` | `date_of_birth` | A date in the original's layout (`1970-01-01`, `01/01/1970`, ...) |
 
 Examples:
@@ -282,6 +322,7 @@ Variables taken from the original (`{local}`, `{domain}`, `{o1}`–`{o4}`) get t
 | `date_of_birth` | Dates after a field name (`dob`, `date_of_birth`, `birthday`, `Geburtsdatum`, ...); other dates are not personal data | `1970-01-01` |
 | `payment_card` | Visa, Mastercard, Amex and Discover number ranges with a valid Luhn checksum | `0000 0000 0000 0018` |
 | `iban` | IBAN syntax with valid check digits | `GB79 WEST 0000 0000 0000 01` |
+| `ssn` | US Social Security numbers written `123-45-6789`; spaced or bare 9 digits only after a field name (`SSN:`, `social_security_number=`, `ssn#`). Area 000, 666 and 900–999, group 00 and serial 0000 are never issued and are not matched | `000-00-0001` |
 | `person_name`, `first_name`, `last_name`, `postal_address` | No built-in patterns yet; add them, or let `train` add them | Locale lists |
 | `credential` (opt-in) | See below | `__CREDENTIAL__` |
 
@@ -294,7 +335,7 @@ nonny mask app.log --credentials --output masked.log
 nonny detect config.php --credentials
 ```
 
-It finds values next to fields such as `password`, `db_password`, `client_secret`, `api_key`, `resetToken`, `PHPSESSID` or `salt` (in JSON, YAML, PHP arrays, environment variables and shell-escaped text), `Bearer` tokens, JWTs, AWS access keys, GitHub, Stripe, Slack and SendGrid tokens, Slack webhook URLs, Google OAuth client secrets, database connection URIs with a password, PEM private keys, bcrypt hashes, and `mysql -pPASSWORD`. Values that are already masked (`***`, `[REDACTED]`, `XXXXXX`) are kept. Credentials are always replaced with `__CREDENTIAL__`, also in synthetic mode. When a credential contains encoded data (for example a JWT whose payload holds an email address), the whole credential is replaced in one piece.
+It finds values next to fields such as `password`, `db_password`, `client_secret`, `api_key`, `resetToken`, `PHPSESSID` or `salt` (in JSON, YAML, PHP arrays, environment variables and shell-escaped text), `Bearer` tokens, JWTs, AWS access keys, GitHub, Stripe, Slack and SendGrid tokens, Slack webhook URLs, Google OAuth client secrets, database connection URIs with a password, PEM private keys, bcrypt hashes, and `mysql -pPASSWORD`. Values that are already masked (`***`, `[REDACTED]`, `XXXXXX`) are kept. Credentials are replaced with `__CREDENTIAL__`, also in synthetic mode, and with `__CREDENTIAL_<hash>__` in hash mode. When a credential contains encoded data (for example a JWT whose payload holds an email address), the whole credential is replaced in one piece.
 
 ### Pattern catalog and allowlist
 

@@ -4,7 +4,9 @@
 use crate::catalog::{Catalog, Templates};
 use crate::layers::{build, encode_piece, sql_skeleton, Codec, Dialect, EncodeError, Tree};
 use crate::yaml;
+use hmac::{Hmac, Mac};
 use serde_json::{json, Map, Value};
+use sha2::Sha256;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::Ipv4Addr;
@@ -17,7 +19,8 @@ pub struct Config {
     pub max_depth: usize,
     pub max_decoded_factor: usize,
     pub max_document: usize,
-    pub placeholder: bool,
+    pub replace: Replace,
+    pub hash_key: Option<String>, // HMAC key for hash tokens; None: a random key for this run
     pub locale: String,
     pub partial: bool,
     pub sql_dialect: Option<Dialect>,
@@ -33,13 +36,21 @@ impl Default for Config {
             max_depth: 4,
             max_decoded_factor: 8,
             max_document: 256 << 20,
-            placeholder: false,
+            replace: Replace::Synthetic,
+            hash_key: None,
             locale: "en".into(),
             partial: false,
             sql_dialect: None,
             mask_keys: false,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Replace {
+    Synthetic,
+    Placeholder,
+    Hash,
 }
 
 pub fn format_codec(fmt: &str) -> Option<Codec> {
@@ -117,12 +128,14 @@ fn locale(name: &str) -> Option<Locale> {
 const TEST_NETS: [&str; 3] = ["192.0.2", "198.51.100", "203.0.113"];
 
 /// Consistent replacements per (mode, category, exact value) within one run, rendered from the catalog's templates.
-/// Same sequence as the Python Replacer.
+/// Same sequence as the Python Replacer. `owner` maps each hash token to its original (the keymap).
 pub struct Replacer {
     pub warnings: Vec<String>,
+    pub hash_key: String,
+    pub owner: HashMap<String, String>,
     loc: Locale,
     templates: Templates,
-    mapping: HashMap<(bool, String, String), String>,
+    mapping: HashMap<(Replace, String, String), String>,
     used: HashSet<String>,
     pub avoid: HashSet<String>,
     counts: HashMap<String, usize>,
@@ -131,6 +144,16 @@ pub struct Replacer {
 fn template_var_re() -> &'static regex::Regex {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     R.get_or_init(|| regex::Regex::new(r"\{([a-z0-9_]+)\}").unwrap())
+}
+
+/// The last `size` base-36 digits of x.
+fn base36(mut x: u64, size: usize) -> String {
+    let mut out = vec![b'0'; size];
+    for c in out.iter_mut().rev() {
+        *c = b"0123456789abcdefghijklmnopqrstuvwxyz"[(x % 36) as usize];
+        x /= 36;
+    }
+    String::from_utf8(out).unwrap()
 }
 
 fn single(names: &[&str], i: usize) -> String {
@@ -145,25 +168,47 @@ fn single(names: &[&str], i: usize) -> String {
 }
 
 impl Replacer {
-    pub fn new(name: &str, templates: Templates) -> Replacer {
+    pub fn new(name: &str, templates: Templates, hash_key: Option<String>) -> Replacer {
         let mut warnings = vec![];
         let loc = locale(name).unwrap_or_else(|| {
             warnings.push(format!("locale '{name}' not supported; names and addresses use 'en' (supported: en, fr, de)"));
             locale("en").unwrap()
         });
-        Replacer { warnings, loc, templates, mapping: HashMap::new(), used: HashSet::new(), avoid: HashSet::new(), counts: HashMap::new() }
+        let hash_key = hash_key.unwrap_or_else(|| {
+            let mut b = [0u8; 16];
+            getrandom::getrandom(&mut b).expect("no OS random source; pass --hash-key");
+            b.iter().map(|x| format!("{x:02x}")).collect()
+        });
+        Replacer { warnings, hash_key, owner: HashMap::new(), loc, templates, mapping: HashMap::new(), used: HashSet::new(), avoid: HashSet::new(), counts: HashMap::new() }
+    }
+
+    /// HMAC-SHA256 of "category\0value", first 8 bytes as a big-endian integer, its last 6 base-36 digits; a token
+    /// another value already owns gets one more digit, up to 12. Same as the Python Replacer.
+    fn hash_token(&mut self, category: &str, value: &str) -> Result<String, String> {
+        let tpl = self.templates.hash.get(category).cloned().unwrap_or_else(|| format!("__{}_{{hash}}__", category.to_uppercase()));
+        let mut mac = Hmac::<Sha256>::new_from_slice(self.hash_key.as_bytes()).expect("HMAC takes any key length");
+        mac.update(format!("{category}\0{value}").as_bytes());
+        let x = u64::from_be_bytes(mac.finalize().into_bytes()[..8].try_into().unwrap());
+        let new = (6..=12)
+            .map(|k| tpl.replace("{hash}", &base36(x, k)))
+            .find(|t| self.owner.get(t).map_or(true, |v| v == value))
+            .ok_or(format!("hash {category} tokens collide"))?;
+        self.owner.insert(new.clone(), value.to_string());
+        Ok(new)
     }
 
     fn placeholder_tpl(&self, category: &str) -> String {
         self.templates.placeholder.get(category).cloned().unwrap_or_else(|| format!("__{}__", category.to_uppercase()))
     }
 
-    pub fn get(&mut self, category: &str, value: &str, placeholder: bool) -> Result<String, String> {
-        let key = (placeholder, category.to_string(), value.to_string());
+    pub fn get(&mut self, category: &str, value: &str, mode: Replace) -> Result<String, String> {
+        let key = (mode, category.to_string(), value.to_string());
         if let Some(v) = self.mapping.get(&key) {
             return Ok(v.clone());
         }
-        let new = if placeholder {
+        let new = if mode == Replace::Hash {
+            self.hash_token(category, value)?
+        } else if mode == Replace::Placeholder {
             let tpl = self.placeholder_tpl(category);
             if !tpl.contains("{n}") {
                 return Ok(tpl);
@@ -496,7 +541,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(catalog: Catalog, config: Config) -> Engine {
-        let replacer = Replacer::new(&config.locale, catalog.templates.clone());
+        let replacer = Replacer::new(&config.locale, catalog.templates.clone(), config.hash_key.clone());
         Engine { catalog, config, replacer }
     }
 
@@ -705,7 +750,7 @@ impl Engine {
 
     fn repl(&mut self, tree: &Tree, f: &Finding) -> Result<String, String> {
         let cat = self.catalog.categories[f.category].clone();
-        self.replacer.get(&cat, &tree.nodes[f.node].text[f.start..f.end], self.config.placeholder)
+        self.replacer.get(&cat, &tree.nodes[f.node].text[f.start..f.end], self.config.replace)
     }
 
     fn check_encodable(tree: &Tree, f: &Finding, t: String) -> Result<(), EncodeError> {

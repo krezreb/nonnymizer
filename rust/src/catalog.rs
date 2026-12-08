@@ -17,6 +17,7 @@ pub enum Validator {
     Luhn,
     Iban,
     Date,
+    Ssn,
 }
 
 pub struct Pattern {
@@ -210,6 +211,19 @@ pub fn luhn_ok(digits: &[u8]) -> bool {
     total % 10 == 0
 }
 
+/// US Social Security number: area 001-899 except 666, group 01-99, serial 0001-9999; not part of a longer number.
+fn ssn(t: &str, s: usize, e: usize) -> Option<usize> {
+    let d: Vec<u8> = t[s..e].bytes().filter(u8::is_ascii_digit).collect();
+    if d.len() != 9 || !boundary(t, s, e, "-") {
+        return None;
+    }
+    let (area, group, serial) = (&d[..3], &d[3..5], &d[5..]);
+    if area == b"000" || area == b"666" || area[0] == b'9' || group == b"00" || serial == b"0000" {
+        return None;
+    }
+    Some(e)
+}
+
 fn luhn(t: &str, s: usize, e: usize) -> Option<usize> {
     if !boundary(t, s, e, "-.") {
         return None;
@@ -278,6 +292,7 @@ impl Pattern {
             Some("luhn") => Some(Validator::Luhn),
             Some("iban") => Some(Validator::Iban),
             Some("date") => Some(Validator::Date),
+            Some("ssn") => Some(Validator::Ssn),
             _ => None,
         };
         Ok(Pattern { id, category: data["category"].as_str().unwrap_or("").to_string(), regex, group, validator, data: data.clone() })
@@ -293,6 +308,7 @@ impl Pattern {
             Some(Validator::Luhn) => luhn(t, s, e),
             Some(Validator::Iban) => iban(t, s, e),
             Some(Validator::Date) => date(t, s, e),
+            Some(Validator::Ssn) => ssn(t, s, e),
         }
     }
 
@@ -512,7 +528,7 @@ pub fn synthetic_vars(category: &str) -> &'static [&'static str] {
         "first_name" => &["first"],
         "last_name" => &["last"],
         "postal_address" => &["address", "number", "street", "city"],
-        "phone_number" | "payment_card" | "iban" => &["digits"],
+        "phone_number" | "payment_card" | "iban" | "ssn" => &["digits"],
         "date_of_birth" => &["date"],
         _ => &[],
     }
@@ -527,6 +543,7 @@ pub fn template_vars(template: &str) -> Vec<&str> {
 pub struct Templates {
     pub synthetic: std::collections::HashMap<String, String>,
     pub placeholder: std::collections::HashMap<String, String>,
+    pub hash: std::collections::HashMap<String, String>,
 }
 
 pub struct Catalog {
@@ -561,20 +578,30 @@ impl Catalog {
             patterns.push(p);
         }
         let mut templates = Templates::default();
-        for kind in ["synthetic", "placeholder"] {
+        for kind in ["synthetic", "placeholder", "hash"] {
             for (cat, tpl) in data["replace"][kind].as_object().into_iter().flatten() {
                 if !categories.contains(cat) {
                     return Err(format!("replace.{kind}: unknown category {cat:?}"));
                 }
                 let tpl = tpl.as_str().unwrap_or("").to_string();
-                let allowed: Vec<&str> = if kind == "synthetic" { synthetic_vars(cat).to_vec() } else { vec![] };
-                if let Some(v) = template_vars(&tpl).into_iter().find(|v| *v != "n" && !allowed.contains(v)) {
-                    let mut all: Vec<&str> = allowed.clone();
-                    all.push("n");
-                    all.sort();
-                    return Err(format!("replace.{kind}.{cat}: unknown variable {{{v}}} (allowed: {})", all.join(", ")));
+                // hash templates take only {hash}, and need it: a token without it could not be told apart from another value's
+                let mut allowed: Vec<&str> = match kind {
+                    "synthetic" => [synthetic_vars(cat), &["n"]].concat(),
+                    "hash" => vec!["hash"],
+                    _ => vec!["n"],
+                };
+                allowed.sort();
+                if let Some(v) = template_vars(&tpl).into_iter().find(|v| !allowed.contains(v)) {
+                    return Err(format!("replace.{kind}.{cat}: unknown variable {{{v}}} (allowed: {})", allowed.join(", ")));
                 }
-                if kind == "synthetic" { templates.synthetic.insert(cat.clone(), tpl); } else { templates.placeholder.insert(cat.clone(), tpl); }
+                if kind == "hash" && !tpl.contains("{hash}") {
+                    return Err(format!("replace.hash.{cat}: the template needs {{hash}}"));
+                }
+                match kind {
+                    "synthetic" => templates.synthetic.insert(cat.clone(), tpl),
+                    "placeholder" => templates.placeholder.insert(cat.clone(), tpl),
+                    _ => templates.hash.insert(cat.clone(), tpl),
+                };
             }
         }
         let allow = &data["allow"];

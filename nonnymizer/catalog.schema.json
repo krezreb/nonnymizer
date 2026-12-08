@@ -78,6 +78,13 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "hash": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     }
@@ -114,7 +121,8 @@
             "phone",
             "luhn",
             "iban",
-            "date"
+            "date",
+            "ssn"
           ]
         },
         "examples": {

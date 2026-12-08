@@ -1,7 +1,7 @@
 //! nonnyr: the Rust nonnymizer CLI. Exit codes: 0 complete, 1 invalid input or failure, 2 unresolved findings.
 
 use nonnymizer::catalog::Catalog;
-use nonnymizer::engine::{format_codec, Config, Engine};
+use nonnymizer::engine::{format_codec, Config, Engine, Replace};
 use nonnymizer::layers::Dialect;
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
@@ -13,7 +13,8 @@ const USAGE: &str = "usage: nonnyr {detect|mask|check} [input] [options]
 common:  --catalog FILE (repeatable)  --credentials  --format text|jsonl|sql|json|yaml  --encoding utf-8  --sql-dialect ansi|postgres|mysql|sqlite
          --chunk-size N[k|M]  --back-context N  --max-region N[k|M]  --max-depth N  --max-decoded N  --max-document N[k|M]
 detect:  --report FILE
-mask:    --output FILE  --report FILE  --replace synthetic|placeholder  --locale en|fr|de  --partial  --mask-keys";
+mask:    --output FILE  --report FILE  --replace synthetic|placeholder|hash  --locale en|fr|de  --partial  --mask-keys
+         --hash-key KEY (or NONNY_HASH_KEY; default: the keymap's, else random)  --keymap FILE (hash tokens and originals, mode 0600)";
 
 fn err(msg: &str) {
     eprintln!("nonnyr: {msg}");
@@ -43,7 +44,7 @@ fn parse(argv: Vec<String>) -> Result<Args, String> {
         return Err(USAGE.into());
     }
     let (mut input, mut opts, mut flags, mut catalogs) = (None, std::collections::HashMap::new(), std::collections::HashSet::new(), vec![]);
-    let with_value = ["--catalog", "--format", "--encoding", "--sql-dialect", "--chunk-size", "--back-context", "--max-region", "--max-depth", "--max-decoded", "--max-document", "--report", "--output", "--replace", "--locale"];
+    let with_value = ["--catalog", "--format", "--encoding", "--sql-dialect", "--chunk-size", "--back-context", "--max-region", "--max-depth", "--max-decoded", "--max-document", "--report", "--output", "--replace", "--locale", "--hash-key", "--keymap"];
     let bools = ["--partial", "--mask-keys", "--credentials"];
     while let Some(a) = it.next() {
         let (k, inline) = match a.split_once('=') {
@@ -86,8 +87,15 @@ fn config(a: &Args) -> Result<Config, String> {
     if let Some(v) = get("--max-document") { c.max_document = size(v)?; }
     if let Some(v) = get("--sql-dialect") { c.sql_dialect = Some(Dialect::parse(v).ok_or(format!("invalid --sql-dialect {v:?}"))?); }
     if let Some(v) = get("--replace") {
-        c.placeholder = match v { "placeholder" => true, "synthetic" => false, _ => return Err(format!("invalid --replace {v:?}")) };
+        c.replace = match v {
+            "placeholder" => Replace::Placeholder,
+            "synthetic" => Replace::Synthetic,
+            "hash" => Replace::Hash,
+            _ => return Err(format!("invalid --replace {v:?}")),
+        };
     }
+    // the variable keeps the key out of the process list; the only NONNY_ variable nonnyr reads
+    c.hash_key = get("--hash-key").map(String::from).or_else(|| std::env::var("NONNY_HASH_KEY").ok());
     if let Some(v) = get("--locale") { c.locale = v.into(); }
     c.partial = a.flags.contains("--partial");
     c.mask_keys = a.flags.contains("--mask-keys");
@@ -112,10 +120,27 @@ fn tmp_beside(path: &str) -> String {
     dir.join(format!(".{}.nonnyr-{}.tmp", p.file_name().and_then(|n| n.to_str()).unwrap_or("out"), std::process::id())).to_string_lossy().into_owned()
 }
 
+/// Written with mode 0600 like the Python CLI's files: a keymap holds PII in the clear.
 fn write_atomic(path: &str, data: &[u8]) -> Result<(), String> {
     let tmp = tmp_beside(path);
-    std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(&tmp).and_then(|mut f| f.write_all(data)).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// {"hash_key": ..., "tokens": {token: original}}, or an empty object for a keymap that does not exist yet.
+fn read_keymap(path: &str) -> Result<serde_json::Value, String> {
+    if !Path::new(path).exists() {
+        return Ok(serde_json::json!({}));
+    }
+    let km: serde_json::Value = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).map_err(|e| format!("{path}: {e}"))?;
+    if !km["tokens"].as_object().is_some_and(|t| t.values().all(|v| v.is_string())) {
+        return Err(format!("{path}: not a keymap (expected {{\"hash_key\": ..., \"tokens\": {{token: value}}}})"));
+    }
+    Ok(km)
 }
 
 fn run(a: Args) -> Result<u8, String> {
@@ -130,7 +155,19 @@ fn run(a: Args) -> Result<u8, String> {
     }
     let fmt_name = a.opts.get("--format").map(String::as_str).unwrap_or("text");
     let fmt = format_codec(fmt_name).ok_or(format!("format {fmt_name:?} not supported (supported: text, jsonl, sql, json, yaml)"))?;
-    let mut engine = Engine::new(catalog, config(&a)?);
+    let mut cfg = config(&a)?;
+    let keymap = a.opts.get("--keymap").filter(|_| a.command == "mask");
+    if keymap.is_some() && cfg.replace != Replace::Hash {
+        return Err("--keymap needs --replace hash".into());
+    }
+    let km = keymap.map(|p| read_keymap(p)).transpose()?.unwrap_or_default();
+    if cfg.hash_key.is_none() {
+        cfg.hash_key = km["hash_key"].as_str().map(String::from);
+    }
+    let mut engine = Engine::new(catalog, cfg);
+    for (t, v) in km["tokens"].as_object().into_iter().flatten() {
+        engine.replacer.owner.insert(t.clone(), v.as_str().unwrap_or_default().to_string());
+    }
     if a.command == "detect" {
         let mut out: Box<dyn Write> = match a.opts.get("--report") {
             Some(p) => Box::new(BufWriter::new(File::create(p).map_err(|e| e.to_string())?)),
@@ -181,6 +218,11 @@ fn run(a: Args) -> Result<u8, String> {
     if let Some(p) = a.opts.get("--report") {
         let body: String = records.iter().map(|r| format!("{r}\n")).collect();
         write_atomic(p, body.as_bytes())?;
+    }
+    if let (Some(p), true) = (keymap, summary["output"] == "written") {
+        let tokens: std::collections::BTreeMap<_, _> = engine.replacer.owner.iter().collect();
+        let km = serde_json::json!({"hash_key": engine.replacer.hash_key, "tokens": tokens});
+        write_atomic(p, (serde_json::to_string_pretty(&km).unwrap() + "\n").as_bytes())?;
     }
     for r in &records {
         if r["type"] == "unresolved" {

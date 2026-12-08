@@ -21,13 +21,15 @@ Status: Draft implementation specification. API names, defaults, and rollout sta
 
 ## Goals and scope
 
-The program has three modes:
+The program has five modes:
 
 1. **detect** — Locate PII and return categories and span locations. Never modify the input.
 2. **train** — Run test data through an S1 model and an LLM to find PII that the current pattern catalog misses, and write an amended catalog.
 3. **mask** — Replace PII found by the pattern catalog with synthetic values. No S1 model, no LLM, no network access.
+4. **unmask** — Put the original values back in place of hash tokens (`--replace hash`), from a keymap that mask wrote.
+5. **reverse** — Mask the input with hash tokens, pipe it to a command (for example an LLM client), and unmask the command's output. The caller sees its data in the clear; the command and the service behind it see only tokens. The command is not run unless masking is complete.
 
-PII categories are email addresses, IPv4 and IPv6 addresses, phone numbers, dates of birth (only next to a field name that says so), payment card numbers, IBANs, person names (full names, and first or last names alone where a pattern knows which it found), and postal addresses. Credentials (passwords, API keys, tokens, private keys) are not personal data but grant access; they are detected only when the opt-in credential catalog is enabled (`--credentials`), and are always replaced with `__CREDENTIAL__`. Treat IP addresses as PII for this product. Support multiple languages, including mixed-language input; publish a tested language list rather than claiming universal coverage.
+PII categories are email addresses, IPv4 and IPv6 addresses, phone numbers, dates of birth (only next to a field name that says so), payment card numbers, IBANs, US Social Security numbers, person names (full names, and first or last names alone where a pattern knows which it found), and postal addresses. Credentials (passwords, API keys, tokens, private keys) are not personal data but grant access; they are detected only when the opt-in credential catalog is enabled (`--credentials`), and are replaced with `__CREDENTIAL__` (with a hash suffix in hash mode). Treat IP addresses as PII for this product. Support multiple languages, including mixed-language input; publish a tested language list rather than claiming universal coverage.
 
 Required top-level input formats are plain text (including logs and stack traces), JSON Lines, SQL, JSON, and YAML. A format is supported only when its parser, replacement escaping, and output validation are implemented. Supported SQL dialects: `ansi`, `postgres`, `mysql`, and `sqlite`.
 
@@ -357,15 +359,17 @@ Replacement output is parametrized by templates in the catalog's `replace` block
 "replace": {
   "synthetic":   {"email": "user{n}@example.com", "ipv4": "{o1}.{host24}", "ipv6": "2001:db8::{nhex}",
                   "person_name": "{full}", "first_name": "{first}", "last_name": "{last}", "postal_address": "{address}",
-                  "phone_number": "{digits}", "date_of_birth": "{date}", "payment_card": "{digits}", "iban": "{digits}"},
+                  "phone_number": "{digits}", "date_of_birth": "{date}", "payment_card": "{digits}", "iban": "{digits}",
+                  "ssn": "{digits}"},
   "placeholder": {"email": "__EMAIL_ADDRESS__", "ipv4": "__IP4_ADDRESS__", "ipv6": "__IP6_ADDRESS__",
                   "person_name": "__FULL_NAME__", "first_name": "__FIRST_NAME__", "last_name": "__LAST_NAME__",
                   "postal_address": "__MAILING_ADDRESS__", "phone_number": "__PHONE_NUMBER__",
-                  "date_of_birth": "__DATE_OF_BIRTH__", "payment_card": "__PAYMENT_CARD__", "iban": "__IBAN__"}
+                  "date_of_birth": "__DATE_OF_BIRTH__", "payment_card": "__PAYMENT_CARD__", "iban": "__IBAN__", "ssn": "__SSN__"},
+  "hash":        {"email": "__EMAIL_ADDRESS_{hash}__", "person_name": "__FULL_NAME_{hash}__", ...}
 }
 ```
 
-`--replace synthetic` (default) renders the synthetic template; `--replace placeholder` renders the placeholder template. A template is literal text with `{variable}` substitutions. Every template may use `{n}` (1, 2, 3, ... for each distinct original value). Synthetic templates may also use:
+`--replace synthetic` (default) renders the synthetic template; `--replace placeholder` renders the placeholder template; `--replace hash` renders the hash template. A template is literal text with `{variable}` substitutions. Every template may use `{n}` (1, 2, 3, ... for each distinct original value). Synthetic templates may also use:
 
 | Category | Variables |
 | - | - |
@@ -375,7 +379,7 @@ Replacement output is parametrized by templates in the catalog's `replace` block
 | `person_name` | `{full}` (first and last name, or a first name for a single-word original), `{first}`, `{last}` |
 | `first_name`, `last_name` | `{first}`, `{last}` |
 | `postal_address` | `{address}` (locale format), `{number}`, `{street}`, `{city}` |
-| `phone_number`, `payment_card`, `iban` | `{digits}`: the original with its digits replaced by the counter, keeping separators, letters, the phone country code or leading `0`, and recomputing the Luhn or IBAN check digits |
+| `phone_number`, `payment_card`, `iban`, `ssn` | `{digits}`: the original with its digits replaced by the counter, keeping separators, letters, the phone country code or leading `0`, and recomputing the Luhn or IBAN check digits |
 | `date_of_birth` | `{date}`: a valid date in the original's layout, with equal day and month so either reading is valid |
 
 Rules:
@@ -384,14 +388,15 @@ Rules:
 - A synthetic value is never reused for a different original and never equals a value already seen in the input; the counter skips such values. A counter that runs out of its range (for example `{host8}` after 254 values) stops processing with an error.
 - Placeholders repeat for every value of a category unless their template contains `{n}`, as in `__EMAIL_ADDRESS_{n}__`, which numbers distinct values consistently.
 - A category without a synthetic template is replaced by its placeholder; a category without a placeholder template uses `__<CATEGORY>__`.
+- Hash templates take only `{hash}`, and must contain it. `{hash}` is computed as HMAC-SHA256 with the hash key over the UTF-8 bytes of `category`, a NUL byte, and the value; the first 8 bytes of the digest are read as a big-endian integer, and its last 6 base-36 digits (`0-9a-z`) are used. If that token already stands for a different value, one more digit is used, up to 12. The hash key is `--hash-key` (or `NONNY_HASH_KEY`), else the keymap's key, else random for the run, so tokens are stable across runs only with the same key. The key prevents anyone without it from confirming a guessed value by hashing it. A category without a hash template uses `__<CATEGORY>_{hash}__`.
 - Unknown variables and categories fail catalog load.
 - Train mode and the S1 residual check do not use these templates. They mask with fixed internal markers (`[PII_EMAIL]`), which the S1 questions describe as already-removed data.
 
 Default to consistent replacements for the same category and exact decoded value within one run, across chunks and across levels. Do not infer that similar names identify the same person. Cross-run persistence is an optional later feature.
 
-Allow a locale hint for synthetic names and addresses. Report unsupported locales instead of implying locale fidelity. Preserve syntactic and configured field constraints, not necessarily the original length. A replacement must pass the category validator.
+Allow a locale hint for synthetic names and addresses. Report unsupported locales instead of implying locale fidelity. Preserve syntactic and configured field constraints, not necessarily the original length. A replacement must pass the category validator, except a synthetic SSN: it uses area `000`, which is never issued, so that it can never be a real person's number.
 
-Keep the replacement mapping in memory only. Do not log or persist it by default. Replacements come from per-category counters, so a run is deterministic for a given input and needs no seed.
+Keep the replacement mapping in memory only. Do not log or persist it by default. The exception is the opt-in keymap (`--keymap FILE` with `--replace hash`, and in reverse mode): a JSON file `{"hash_key": ..., "tokens": {token: original}}`, written with mode 0600, that unmask reads. When it exists, mask and reverse reuse its key and tokens, so that a value keeps its token over several calls. Replacements come from per-category counters, so a run is deterministic for a given input and needs no seed.
 
 ## Python and Rust implementations
 
@@ -454,7 +459,7 @@ nonny mask dump.sql --format sql --sql-dialect mysql --catalog patterns.json --o
 nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
 ```
 
-Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonny check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
+Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`, `--hash-key`, `--keymap`. Unmask options: `--keymap` (required), `--output`. Reverse options: `--output`, `--report`, `--mask-keys`, `--hash-key`, `--keymap`, then `--` and the command. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonny check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
 
 Exit codes: 0 for completed processing, 1 for invalid input or processing failure, 2 for unresolved findings or incomplete coverage. Detect does not fail merely because PII was found. Train returns 2 if unresolved windows remain.
 

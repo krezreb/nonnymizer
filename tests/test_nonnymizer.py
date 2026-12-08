@@ -294,6 +294,12 @@ def test_more_pii_categories():
     assert iban_ok("GB79 WEST 0000 0000 0000 01")
     out, _, _ = mask("dob 07/11/1990 and dob 31/12/1990", replace="placeholder")
     assert out == "dob __DATE_OF_BIRTH__ and dob __DATE_OF_BIRTH__"
+    # SSNs: dashed anywhere, spaced or bare only after a field name; synthetic values use area 000, never issued
+    src = 'SSN: 536 22 1847, applicant 536-22-1847, 536221847, 666-12-3456, 1-800-55-1234\n{"ssn": "401772093"}'
+    out, _, _ = mask(src)
+    assert out == 'SSN: 000 00 0001, applicant 000-00-0002, 536221847, 666-12-3456, 1-800-55-1234\n{"ssn": "000000003"}', out
+    out, _, _ = mask('{"ssn": "401-77-2093"}', "json", replace="placeholder")
+    assert out == '{"ssn": "__SSN__"}', out
 
 
 def test_credentials_opt_in():
@@ -428,6 +434,50 @@ def test_cli_mask_and_detect(tmp=None):
         lines = [json.loads(l) for l in Path(d, "f.jsonl").read_text().splitlines()]
         assert [l["type"] for l in lines] == ["finding", "finding", "summary"]
         assert main(["check"]) == 0
+
+
+def test_hash_tokens():
+    # same token as the Rust test hash_tokens in rust/tests/conformance.rs
+    e = Engine(config=Config(replace="hash", hash_key="k"))
+    assert e.replacer("person_name", "John Baker", "hash") == "__FULL_NAME_dklq23__"
+    out, _ = e.mask_text("ip 10.1.1.1 and ip 10.1.1.1, mail ann@example.com\n")
+    assert out == "ip __IP4_ADDRESS_ckpzvl__ and ip __IP4_ADDRESS_ckpzvl__, mail __EMAIL_ADDRESS_blvdmq__\n"
+    # a token owned by another value gets one more digit
+    e = Engine(config=Config(replace="hash", hash_key="k"))
+    e.replacer.owner["__FULL_NAME_dklq23__"] = "Someone Else"
+    assert e.replacer("person_name", "John Baker", "hash") == "__FULL_NAME_cdklq23__"
+    assert Engine(config=Config(replace="hash")).replacer("person_name", "John Baker", "hash") != "__FULL_NAME_dklq23__"
+    try:
+        Catalog({"schema": 1, "categories": ["email"], "patterns": [], "replace": {"hash": {"email": "__EMAIL__"}}})
+        raise AssertionError("a hash template without {hash} must be refused")
+    except CatalogError as err:
+        assert "{hash}" in str(err)
+
+
+def test_cli_unmask_and_reverse():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        src, km, out = Path(d, "in.txt"), Path(d, "km.json"), Path(d, "out.txt")
+        src.write_text('mail ann@example.com, ip 10.1.1.1\n')
+        assert main(["mask", str(src), "--replace", "hash", "--hash-key", "k", "--keymap", str(km), "--output", str(out)]) == 0
+        assert out.read_text() == "mail __EMAIL_ADDRESS_blvdmq__, ip __IP4_ADDRESS_ckpzvl__\n"
+        assert km.stat().st_mode & 0o077 == 0
+        reply = Path(d, "reply.json")
+        reply.write_text(json.dumps({"text": "to __EMAIL_ADDRESS_blvdmq__, not __EMAIL_ADDRESS_zzzzzz__"}) + "\n")
+        assert main(["unmask", str(reply), "--keymap", str(km), "--output", str(out)]) == 0
+        assert json.loads(out.read_text()) == {"text": "to ann@example.com, not __EMAIL_ADDRESS_zzzzzz__"}
+        # reverse: COMMAND sees tokens only, its reply is unmasked; the keymap key keeps the tokens stable
+        seen = Path(d, "seen.txt")
+        cmd = ["--", sys.executable, "-c", f"import sys; t = sys.stdin.read(); open({str(seen)!r}, 'w').write(t); print('re: ' + t.strip())"]
+        assert main(["reverse", str(src), "--keymap", str(km), "--output", str(out)] + cmd) == 0
+        assert seen.read_text() == "mail __EMAIL_ADDRESS_blvdmq__, ip __IP4_ADDRESS_ckpzvl__\n"
+        assert out.read_text() == "re: mail ann@example.com, ip 10.1.1.1\n"
+        # masking incomplete (PII in a JSON key): COMMAND is not run
+        seen.unlink()
+        src.write_text('{"ann@example.com": 1}')
+        assert main(["reverse", str(src), "--format", "json"] + cmd) == 2
+        assert not seen.exists()
+        assert main(["reverse", str(src)]) == 1
 
 
 def test_cli_help(capsys=None):

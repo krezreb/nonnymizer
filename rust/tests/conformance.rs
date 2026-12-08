@@ -1,7 +1,7 @@
 //! Runs the shared fixtures in ../conformance against the Rust implementation.
 
 use nonnymizer::catalog::Catalog;
-use nonnymizer::engine::{format_codec, Config, Engine};
+use nonnymizer::engine::{format_codec, Config, Engine, Replace};
 use nonnymizer::layers::Dialect;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ fn fixtures(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn engine(fx: &Value, placeholder: bool) -> Engine {
-    let mut cfg = Config { placeholder, ..Config::default() };
+    let mut cfg = Config { replace: if placeholder { Replace::Placeholder } else { Replace::Synthetic }, ..Config::default() };
     cfg.sql_dialect = fx.get("sql_dialect").and_then(Value::as_str).and_then(Dialect::parse);
     Engine::new(Catalog::load_all(&[], fx.get("credentials").and_then(Value::as_bool).unwrap_or(false)).unwrap(), cfg)
 }
@@ -64,7 +64,7 @@ fn ascii_classes() {
 }
 
 fn mask_with(catalog: &str, text: &str, placeholder: bool) -> Result<String, String> {
-    let cfg = Config { placeholder, ..Config::default() };
+    let cfg = Config { replace: if placeholder { Replace::Placeholder } else { Replace::Synthetic }, ..Config::default() };
     let mut out = vec![];
     Engine::new(Catalog::from_str(catalog)?, cfg).mask(text.as_bytes(), &mut out, format_codec("text").unwrap(), false)?;
     Ok(String::from_utf8(out).unwrap())
@@ -89,4 +89,20 @@ fn replacement_templates() {
     assert!(mask_with(&data.to_string(), &many.join(" "), false).unwrap_err().contains("pool exhausted"));
     data["replace"]["synthetic"]["ipv4"] = "{local}".into();
     assert!(Catalog::from_str(&data.to_string()).err().unwrap().contains("unknown variable {local}"));
+}
+
+/// Same tokens as test_hash_tokens in tests/test_nonnymizer.py.
+#[test]
+fn hash_tokens() {
+    let engine = || Engine::new(Catalog::load(None).unwrap(), Config { replace: Replace::Hash, hash_key: Some("k".into()), ..Config::default() });
+    let mut e = engine();
+    assert_eq!(e.replacer.get("person_name", "John Baker", Replace::Hash).unwrap(), "__FULL_NAME_dklq23__");
+    let mut out = vec![];
+    e.mask("ip 10.1.1.1 and ip 10.1.1.1, mail ann@example.com\n".as_bytes(), &mut out, format_codec("text").unwrap(), false).unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "ip __IP4_ADDRESS_ckpzvl__ and ip __IP4_ADDRESS_ckpzvl__, mail __EMAIL_ADDRESS_blvdmq__\n");
+    let mut e = engine();
+    e.replacer.owner.insert("__FULL_NAME_dklq23__".into(), "Someone Else".into());
+    assert_eq!(e.replacer.get("person_name", "John Baker", Replace::Hash).unwrap(), "__FULL_NAME_cdklq23__");
+    let bad = r#"{"schema": 1, "categories": ["email"], "patterns": [], "replace": {"hash": {"email": "__EMAIL__"}}}"#;
+    assert!(Catalog::from_str(bad).err().unwrap().contains("{hash}"));
 }

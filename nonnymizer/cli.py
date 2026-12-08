@@ -1,9 +1,11 @@
 """nonny: the nonnymizer CLI. Exit codes: 0 complete, 1 invalid input or failure, 2 unresolved findings or incomplete coverage."""
 
 import argparse
+import io
 import ipaddress
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -12,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .catalog import Catalog, CatalogError
-from .engine import FORMATS, Config, Engine
+from .engine import FORMATS, Config, Engine, unmasker
 from .layers import SQL_DIALECTS
 from .ner import CASES
 from .kev import KevClient, KevError
@@ -54,6 +56,7 @@ OVERVIEW = f"""examples:
   cat app.log | nonny mask --replace placeholder
   nonny mask dump.sql --format sql --sql-dialect mysql --credentials --output masked.sql
   nonny detect events.jsonl --format jsonl --report findings.jsonl
+  nonny reverse -- llm 'summarize this ticket' < ticket.txt
   nonny check --catalog my-patterns.json
 
 PII is found inside nested encodings (JSON strings, YAML scalars, SQL strings and comments,
@@ -82,6 +85,7 @@ MASK_EPILOG = f"""examples:
   nonny mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
   nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...
   nonny mask app.log --ner en_core_web_md --ner-case lower   # also person names (spaCy)
+  nonny mask app.log --replace hash --keymap map.json        # __FULL_NAME_e2g478__; undo with nonny unmask
 
 Replacements are consistent within a run: the same value always gets the same
 replacement. By default an IPv4 address keeps its first octet (56.25.68.23 becomes
@@ -89,9 +93,48 @@ replacement. By default an IPv4 address keeps its first octet (56.25.68.23 becom
 Masking is strict: if a finding cannot be replaced safely, output stops there and the
 exit code is 2; --partial writes the output anyway.
 
+--replace hash writes tokens such as __FULL_NAME_e2g478__: an HMAC of the value, so the
+same value gets the same token in every run that uses the same --hash-key (default: a
+random key per run). --keymap FILE saves the key and every token with its original value
+(in the clear, mode 0600) for nonny unmask, and reuses them when the file exists.
+
 {FORMATS_HELP}
 
 {EXIT_CODES}"""
+
+UNMASK_EPILOG = f"""examples:
+  nonny unmask reply.txt --keymap map.json
+  some-tool < masked.json | nonny unmask --keymap map.json --format json
+
+Puts back the original values of the hash tokens listed in the keymap that
+"nonny mask --replace hash --keymap" wrote, re-encoding every layer (a value restored
+inside a JSON string is escaped). Other text, and tokens not in the keymap, are kept.
+A token that cannot be restored is reported and left in place; the output is written.
+
+{FORMATS_HELP}
+
+{EXIT_CODES}"""
+
+REVERSE_EPILOG = f"""examples:
+  nonny reverse -- llm -m claude 'summarize this ticket' < ticket.txt
+  nonny reverse ticket.txt --ner en_core_web_md --keymap chat.json -- llm -c 'reply to the customer'
+  nonny reverse req.json --format json -- curl -s https://api.example/v1/x --data-binary @-
+
+Masks the input with hash tokens, runs COMMAND with the masked text on its stdin, and
+puts the original values back into COMMAND's stdout. Use it to send data to a service you
+do not trust with PII: only masked text reaches COMMAND, and the mapping stays in memory
+(or in --keymap, so that tokens stay the same over several calls). If masking is not
+complete, COMMAND is not run. Only what the catalog (and --ner) finds is masked.
+COMMAND's stdout is read as text; JSON in it is unescaped and re-escaped correctly.
+COMMAND's stderr is passed through unchanged.
+
+exit codes:
+  0  complete
+  1  invalid input, configuration or catalog, or a processing failure
+  2  masking incomplete (COMMAND not run), or a token in the reply could not be restored
+  N  COMMAND's own exit code when it fails (its output is still unmasked and written)
+
+{FORMATS_HELP}"""
 
 DETECT_EPILOG = f"""examples:
   nonny detect app.log
@@ -143,13 +186,22 @@ def _catalog_args(p):
                    help="also detect credentials: passwords, API keys, tokens, private keys (opt-in)")
 
 
+def _hash_args(g):
+    g.add_argument("--hash-key", metavar="KEY",
+                   help="HMAC key for hash tokens; prefer the variable, the command line is visible to other users "
+                        "(default: the keymap's key, else random per run)")
+    g.add_argument("--keymap", metavar="FILE",
+                   help="read and update this map of hash tokens to original values (PII in the clear, mode 0600)")
+
+
 def _parser():
     p = argparse.ArgumentParser(prog="nonny", formatter_class=_Fmt, epilog=OVERVIEW,
                                 description="Find PII in logs, data files and nested encodings, and mask it.")
     sub = p.add_subparsers(dest="command", metavar="<command>", title="commands")
 
+    cat = argparse.ArgumentParser(add_help=False)
+    _catalog_args(cat)
     common = argparse.ArgumentParser(add_help=False)
-    _catalog_args(common)
     g = common.add_argument_group("input")
     g.add_argument("--format", default="text", choices=FORMATS, help="input format (default: text); see formats below")
     g.add_argument("--encoding", default="utf-8", help="input text encoding (default: utf-8)")
@@ -188,7 +240,7 @@ def _parser():
     g.add_argument("--ner-case", default="none", choices=CASES,
                    help="change case before NER, offsets kept: lower suits md, title suits trf (default: none)")
 
-    d = sub.add_parser("detect", parents=[common, s1, ner], formatter_class=_Fmt, epilog=DETECT_EPILOG,
+    d = sub.add_parser("detect", parents=[cat, common, s1, ner], formatter_class=_Fmt, epilog=DETECT_EPILOG,
                        help="report PII spans as JSON Lines without changing the input",
                        description="Report PII spans as JSON Lines without changing the input.")
     d.add_argument("input", nargs="?", help="input file (default: stdin)")
@@ -198,7 +250,7 @@ def _parser():
     s1_group.add_argument("--s1-localize", action="store_true",
                           help="experimental: let the S1 model locate names and addresses")
 
-    m = sub.add_parser("mask", parents=[common, ner], formatter_class=_Fmt, epilog=MASK_EPILOG,
+    m = sub.add_parser("mask", parents=[cat, common, ner], formatter_class=_Fmt, epilog=MASK_EPILOG,
                        help="replace PII with synthetic values or placeholders; no models, no network",
                        description="Replace PII with synthetic values or typed placeholders, using catalog patterns only.")
     m.add_argument("input", nargs="?", help="input file (default: stdin)")
@@ -206,13 +258,35 @@ def _parser():
     g.add_argument("--output", metavar="FILE",
                    help="write here instead of stdout (atomic; nothing is written if processing stops)")
     g.add_argument("--report", metavar="FILE", help="write JSON Lines findings here")
-    g.add_argument("--replace", default="synthetic", choices=["synthetic", "placeholder"],
-                   help="synthetic: realistic fake values (default); placeholder: __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...")
+    g.add_argument("--replace", default="synthetic", choices=["synthetic", "placeholder", "hash"],
+                   help="synthetic: realistic fake values (default); placeholder: __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...; "
+                        "hash: __FULL_NAME_e2g478__, reversible with --keymap")
     g.add_argument("--locale", default="en", help="locale for synthetic names and addresses: en, fr, de (default: en)")
     g.add_argument("--partial", action="store_true", help="write output even when findings are unresolved")
     g.add_argument("--mask-keys", action="store_true", help="also replace PII in JSON and YAML mapping keys")
+    _hash_args(g)
 
-    t = sub.add_parser("train", parents=[common, s1], formatter_class=_Fmt, epilog=TRAIN_EPILOG,
+    u = sub.add_parser("unmask", parents=[common], formatter_class=_Fmt, epilog=UNMASK_EPILOG,
+                       help="put original values back in place of hash tokens, from a keymap",
+                       description="Put the original values back in place of the hash tokens listed in a keymap.")
+    u.add_argument("input", nargs="?", help="input file (default: stdin)")
+    g = u.add_argument_group("output")
+    g.add_argument("--keymap", metavar="FILE", required=True, help="keymap written by nonny mask --replace hash --keymap")
+    g.add_argument("--output", metavar="FILE", help="write here instead of stdout (atomic)")
+
+    r = sub.add_parser("reverse", parents=[cat, common, ner], formatter_class=_Fmt, epilog=REVERSE_EPILOG,
+                       usage="nonny reverse [input] [options] -- COMMAND [ARG ...]",
+                       help="mask the input, pipe it to a command, and unmask the command's output",
+                       description="Mask the input with hash tokens, pipe it to COMMAND, and put the original values back "
+                                   "into COMMAND's output.")
+    r.add_argument("input", nargs="?", help="input file (default: stdin)")
+    g = r.add_argument_group("output")
+    g.add_argument("--output", metavar="FILE", help="write COMMAND's unmasked output here instead of stdout (atomic)")
+    g.add_argument("--report", metavar="FILE", help="write JSON Lines findings of the masking here")
+    g.add_argument("--mask-keys", action="store_true", help="also replace PII in JSON and YAML mapping keys")
+    _hash_args(g)
+
+    t = sub.add_parser("train", parents=[cat, common, s1], formatter_class=_Fmt, epilog=TRAIN_EPILOG,
                        help="amend the pattern catalog using an S1 model and an LLM on AWS Bedrock",
                        description="Amend the pattern catalog using an S1 model and an LLM on AWS Bedrock.")
     t.add_argument("inputs", nargs="*", metavar="input", help="files or directories of test data (default: stdin)")
@@ -233,9 +307,9 @@ def _parser():
     _catalog_args(c)
 
     h = sub.add_parser("help", help="show help for a command", description="Show help for nonny or one of its commands.")
-    h.add_argument("topic", nargs="?", choices=["detect", "mask", "train", "check"], metavar="command",
-                   help="detect, mask, train or check")
-    p.set_defaults(_subparsers={"detect": d, "mask": m, "train": t, "check": c})
+    h.add_argument("topic", nargs="?", choices=["detect", "mask", "unmask", "reverse", "train", "check"], metavar="command",
+                   help="detect, mask, unmask, reverse, train or check")
+    p.set_defaults(_subparsers={"detect": d, "mask": m, "unmask": u, "reverse": r, "train": t, "check": c})
     return p
 
 
@@ -286,7 +360,12 @@ def _parse(argv=None):
     cmd = args[1] if args[:1] == ["help"] and len(args) > 1 else args[0] if args else None
     sp = parser.get_default("_subparsers").get(cmd)  # only the command's own variables, so that help shows them too
     lists = _env_defaults(sp) if sp else {}
+    run = []
+    if cmd == "reverse" and "--" in args:  # everything after the first -- is COMMAND, options included
+        i = args.index("--")
+        args, run = args[:i], args[i + 1:]
     a = parser.parse_args(args)
+    a.run = run
     for dest, values in lists.items():
         if getattr(a, dest, False) is None:
             setattr(a, dest, values)
@@ -350,7 +429,7 @@ def main(argv=None):
         (a._subparsers[topic] if topic else parser).print_help()
         return 0
     try:
-        catalog = Catalog.load(a.catalog, credentials=a.credentials)
+        catalog = Catalog.load(a.catalog, credentials=a.credentials) if a.command != "unmask" else None
     except (OSError, ValueError) as e:
         _err(f"cannot load catalog: {e}")
         return 1
@@ -379,6 +458,10 @@ def main(argv=None):
             return _detect(a, conf, catalog, s1, ner)
         if a.command == "mask":
             return _mask(a, conf, catalog, ner)
+        if a.command == "unmask":
+            return _unmask(a, conf)
+        if a.command == "reverse":
+            return _reverse(a, conf, catalog, ner)
         return _train(a, conf, catalog, s1)
     except (OSError, ValueError, UnicodeError, RuntimeError) as e:  # undecodable input, invalid JSON/YAML, exhausted pools
         _err(f"cannot process input: {e}")
@@ -401,18 +484,44 @@ def _detect(a, conf, catalog, s1, ner=None):
     return 0 if rec["status"] == "complete" else 2
 
 
-def _mask(a, conf, catalog, ner=None):
+def _read_keymap(path, must_exist=False):
+    """{"hash_key": ..., "tokens": {token: original}}, or {} for a keymap that does not exist yet."""
+    if not must_exist and not Path(path).exists():
+        return {}
+    with open(path, encoding="utf-8") as f:
+        km = json.load(f)
+    tokens = km.get("tokens") if isinstance(km, dict) else None
+    if not isinstance(tokens, dict) or not all(isinstance(v, str) for v in tokens.values()):
+        raise ValueError(f"{path}: not a keymap (expected {{\"hash_key\": ..., \"tokens\": {{token: value}}}})")
+    return km
+
+
+def _write_keymap(path, replacer):
+    # _write_atomic's temporary file is created with mode 0600, and keeps it when moved into place
+    km = {"hash_key": replacer.hash_key, "tokens": replacer.owner}
+    _write_atomic(path, (json.dumps(km, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode())
+
+
+def _hash_engine(a, conf, catalog, ner, **extra):
+    """A hash-mode engine seeded from --keymap, if it exists. --hash-key wins over the keymap's key."""
+    km = _read_keymap(a.keymap) if a.keymap else {}
+    engine = Engine(catalog, None, _config(a, conf, **{**extra, "replace": "hash", "hash_key": a.hash_key or km.get("hash_key")}), ner)
+    engine.replacer.owner.update(km.get("tokens", {}))
+    return engine
+
+
+def _write_out(a, engine, inp, fmt, report=None, label=""):
+    """Run engine.mask from the binary stream inp into --output (atomic) or stdout, write the report and print the
+    summary. Returns the exit code."""
     if a.output and a.input and Path(a.output).resolve() == Path(a.input).resolve():
         _err("--output must not overwrite the input file")
         return 1
-    engine = Engine(catalog, None, _config(a, conf, replace=a.replace, locale=a.locale, partial=a.partial, mask_keys=a.mask_keys), ner)
     if a.output:
         out = tempfile.NamedTemporaryFile(dir=Path(a.output).parent, delete=False)
     else:
         out = sys.stdout.buffer
     try:
-        with _open_input(a.input) as inp:
-            summary = engine.mask(inp, out, a.format, a.encoding)
+        summary = engine.mask(inp, out, fmt, a.encoding)
     finally:
         if a.output:
             out.close()
@@ -421,17 +530,68 @@ def _mask(a, conf, catalog, ner=None):
             os.replace(out.name, a.output)
         else:
             os.unlink(out.name)
-    if a.report:
-        _write_atomic(a.report, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in engine.records).encode())
+    return _summarize(engine, summary, report, label)
+
+
+def _summarize(engine, summary, report=None, label=""):
+    if report:
+        _write_atomic(report, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in engine.records).encode())
     for r in engine.records:
         if r["type"] == "unresolved":
             _err(f"unresolved {r.get('category', '')} at bytes {r['source']}: {r['reason']}")
     for w in summary["warnings"]:
         _err(f"warning: {w}")
-    _err(f"{summary['status']}, {summary['findings']} findings, {summary['unresolved']} unresolved")
+    _err(f"{label}{summary['status']}, {summary['findings']} findings, {summary['unresolved']} unresolved")
     if summary["output"] == "stopped":
         _err("output stopped at the first unresolved finding (use --partial to override)")
     return 0 if summary["status"] == "complete" else 2
+
+
+def _mask(a, conf, catalog, ner=None):
+    if a.keymap and a.replace != "hash":
+        _err("--keymap needs --replace hash")
+        return 1
+    extra = dict(replace=a.replace, locale=a.locale, partial=a.partial, mask_keys=a.mask_keys)
+    if a.replace == "hash":
+        engine = _hash_engine(a, conf, catalog, ner, **extra)
+    else:
+        engine = Engine(catalog, None, _config(a, conf, **extra), ner)
+    with _open_input(a.input) as inp:
+        code = _write_out(a, engine, inp, a.format, a.report)
+    if a.keymap and engine.records[-1]["output"] == "written":
+        _write_keymap(a.keymap, engine.replacer)
+    return code
+
+
+def _unmask(a, conf):
+    engine = unmasker(_read_keymap(a.keymap, must_exist=True)["tokens"], _config(a, conf))
+    with _open_input(a.input) as inp:
+        return _write_out(a, engine, inp, a.format)
+
+
+def _reverse(a, conf, catalog, ner=None):
+    if not a.run:
+        _err("reverse needs a command after --, for example: nonny reverse -- llm 'summarize'")
+        return 1
+    engine = _hash_engine(a, conf, catalog, ner, mask_keys=a.mask_keys)
+    masked = io.BytesIO()
+    with _open_input(a.input) as inp:
+        summary = engine.mask(inp, masked, a.format, a.encoding)
+    if _summarize(engine, summary, a.report, "masked: "):
+        _err(f"masking is not complete; {a.run[0]} was not run")
+        return 2
+    if a.keymap:
+        _write_keymap(a.keymap, engine.replacer)
+    # ponytail: COMMAND's stdout is read whole before unmasking; stream it if interactive replies matter
+    try:
+        proc = subprocess.run(a.run, input=masked.getvalue(), stdout=subprocess.PIPE)
+    except OSError as e:
+        _err(f"cannot run {a.run[0]}: {e}")
+        return 1
+    code = _write_out(a, unmasker(engine.replacer.owner, _config(a, conf)), io.BytesIO(proc.stdout), "text", label="unmasked: ")
+    if proc.returncode:
+        _err(f"{a.run[0]} exited with code {proc.returncode}")
+    return proc.returncode or code
 
 
 def _train(a, conf, catalog, s1):

@@ -14,6 +14,9 @@ regex = "1.11"
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 saphyr-parser = "0.4"
+hmac = "0.12"
+sha2 = "0.10"
+getrandom = "0.2"
 
 [profile.release]
 codegen-units = 1
