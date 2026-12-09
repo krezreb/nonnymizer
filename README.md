@@ -383,7 +383,16 @@ make web                                  # npm install, build, and serve on htt
 cd web && npm run dev                     # development: Vite with hot reload; run python web/server.py alongside
 ```
 
-`web/server.py` uses only the Python standard library and the checkout's `nonnymizer` package. It answers only requests addressed to localhost, because its responses hold the input in the clear. Hash tokens use `NONNY_HASH_KEY` when set, otherwise a random key per server. No NER or S1 model.
+`web/server.py` uses only the Python standard library and the checkout's `nonnymizer` package. It answers only requests addressed to localhost, because its responses hold the input in the clear. Hash tokens use `NONNY_HASH_KEY` when set, otherwise a random key per server. No S1 model.
+
+To find person names, pick a spaCy model under "Person names". The list shows the models installed for the Python that runs the server, so run it with one that has spaCy, for example the pipx environment of `make install_python_ner`:
+
+```bash
+make install_python_ner
+make web PYTHON=$(pipx environment --value PIPX_LOCAL_VENVS)/nonnymizer/bin/python
+```
+
+The case setting defaults to what scored best in `bench/names` (lower case for `en_core_web_md`, title case for `en_core_web_trf`) and to the text as written for other models.
 
 ## Testing
 

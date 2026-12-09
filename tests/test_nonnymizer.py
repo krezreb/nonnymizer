@@ -532,6 +532,32 @@ def test_web_explore_segments():
         assert sorted(i for s in marks for i in s["ids"]) == list(range(len(r["findings"]))), f.name
 
 
+def test_ner_span_strips_whitespace():
+    from types import SimpleNamespace
+    from nonnymizer.ner import _strip
+    assert _strip(SimpleNamespace(text="Martha Manley\n", start_char=11, end_char=25)) == (11, 24)
+    assert _strip(SimpleNamespace(text=" Ann", start_char=3, end_char=7)) == (4, 7)
+
+
+def test_web_explore_ner():
+    sys.path.insert(0, str(ROOT / "web"))
+    import server
+    saved = server.ner_models, server.ner_model
+    server.ner_models, server.ner_model = lambda: ["fake"], lambda model, case: FakeNER("Brent Lovelace")
+    try:
+        r = server.explore({"text": 'Brent Lovelace {"email": "brent@example.com"}', "ner": "fake", "replace": "placeholder"})
+        assert [(f["category"], f["pattern"]) for f in r["findings"]] == [("person_name", "ner"), ("email", "email.basic")]
+        assert r["segments"][0] == {"clear": "Brent Lovelace", "masked": "__FULL_NAME__", "ids": [0]}
+        for bad in ({"ner": "/tmp/model"}, {"ner": "fake", "ner_case": "upper"}):
+            try:
+                server.explore({"text": "x", **bad})
+                raise AssertionError(bad)
+            except ValueError:
+                pass
+    finally:
+        server.ner_models, server.ner_model = saved
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

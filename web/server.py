@@ -3,6 +3,8 @@ engine and returns it as segments that line up in cleartext and masked form. It 
 localhost, because its responses hold the input's PII in the clear.
 
     python web/server.py [--port 8765]      # then open http://127.0.0.1:8765 (after npm run build in web/)
+
+Person names (NER) use the spaCy models installed for the Python that runs this server; GET /api/ner lists them.
 """
 import argparse
 import io
@@ -10,6 +12,8 @@ import json
 import os
 import secrets
 import sys
+import threading
+from contextlib import nullcontext
 from functools import cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,16 +22,34 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run from a ch
 
 from nonnymizer import Catalog, Config, Engine  # noqa: E402
 from nonnymizer.engine import _apply  # noqa: E402
+from nonnymizer.ner import CASES  # noqa: E402
 
 DIST = Path(__file__).resolve().parent / "dist"
 LOCAL = {"localhost", "127.0.0.1", "[::1]"}
 REPLACE = ("synthetic", "placeholder", "hash")
 HASH_KEY = os.environ.get("NONNY_HASH_KEY") or secrets.token_hex(16)  # one key per server: tokens stay put while typing
+NER_LOCK = threading.Lock()  # ponytail: one lock for every NER request (spaCy is not thread safe); fine for one user
 
 
 @cache
 def catalog(credentials):
     return Catalog.load(credentials=credentials)
+
+
+@cache
+def ner_models():
+    """Names of the spaCy models installed for this Python; none without spaCy."""
+    try:
+        import spacy
+    except ImportError:
+        return []
+    return sorted(spacy.util.get_installed_models())
+
+
+@cache
+def ner_model(model, case):
+    from nonnymizer.ner import SpacyNER
+    return SpacyNER(model, case)
 
 
 def codecs(node):
@@ -46,10 +68,14 @@ def explore(req):
     mode = req.get("replace", "synthetic")
     if mode not in REPLACE:
         raise ValueError(f"replace must be one of {', '.join(REPLACE)}")
+    model, case = req.get("ner") or None, req.get("ner_case", "none")
+    if model and model not in ner_models():  # spacy.load also takes paths: only installed models
+        raise ValueError(f"spaCy model {model!r} is not installed for this server's Python")
+    if case not in CASES:
+        raise ValueError(f"ner_case must be one of {', '.join(CASES)}")
     cat = catalog(bool(req.get("credentials")))
     cfg = Config(replace=mode, hash_key=HASH_KEY, partial=True, locale=str(req.get("locale", "en")),
                  sql_dialect=req.get("sql_dialect") or None, mask_keys=bool(req.get("mask_keys")))
-    engine = Engine(cat, config=cfg)
     segments, findings, notes = [], [], []
 
     def plain(t):
@@ -84,8 +110,10 @@ def explore(req):
             pos = e
         plain(text[pos:])
 
-    summary = engine.mask(io.BytesIO(req["text"].encode()), io.BytesIO(), req.get("format", "text"), "utf-8",
-                          on_chunk=on_chunk)
+    with NER_LOCK if model else nullcontext():
+        engine = Engine(cat, config=cfg, ner=model and ner_model(model, case))
+        summary = engine.mask(io.BytesIO(req["text"].encode()), io.BytesIO(), req.get("format", "text"), "utf-8",
+                              on_chunk=on_chunk)
     return {"segments": segments, "findings": findings, "notes": notes, "warnings": summary["warnings"]}
 
 
@@ -93,14 +121,21 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(DIST), **kw)
 
+    def do_GET(self):
+        if self.path != "/api/ner":
+            return super().do_GET()
+        self.reply(200, {"models": ner_models()})
+
     def do_POST(self):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         if self.path != "/api/mask" or host not in LOCAL:  # Host check: no DNS rebinding from another site
             return self.send_error(404 if host in LOCAL else 403)
         try:
-            status, body = 200, explore(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0))))
+            self.reply(200, explore(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))))
         except (ValueError, RuntimeError) as e:
-            status, body = 400, {"error": str(e)}
+            self.reply(400, {"error": str(e)})
+
+    def reply(self, status, body):
         data = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

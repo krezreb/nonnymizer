@@ -5,10 +5,12 @@ const SAMPLE = `2026-12-09 10:41:07 GET /login?user=alice%40example.com&next=%2F
 2026-12-09 10:41:09 POST /api/profile {"email": "bob.martin@example.org", "phone": "+44 20 7946 0133", "dob": "1984-03-17"}
 2026-12-09 10:41:12 checkout card=4111 1111 1111 1111 iban=GB82 WEST 1234 5698 7654 32
 2026-12-09 10:41:15 X-Session: eyJ1c2VyIjoiY2Fyb2xAZXhhbXBsZS5uZXQiLCJpcCI6IjIwMy4wLjExMy45In0=
+2026-12-09 10:41:18 support note: Brent Lovelace called back about the refund for Martha Manley
 `
 const FORMATS = [['text', 'Text and logs'], ['jsonl', 'JSON Lines'], ['json', 'JSON'], ['yaml', 'YAML'], ['sql', 'SQL']]
 const DIALECTS = ['ansi', 'postgres', 'mysql', 'sqlite']
 const REPLACE = [['synthetic', 'Synthetic values'], ['placeholder', 'Placeholders'], ['hash', 'Hash tokens']]
+const CASES = [['none', 'As written'], ['lower', 'Lower case'], ['title', 'Title Case']]
 const CODECS = { url: 'URL-encoded', base64: 'Base64', json_string: 'JSON string', html_entities: 'HTML entities',
   yaml_scalar: 'YAML scalar', sql_string: 'SQL string', sql_comment: 'SQL comment' }
 const COLORS = { email: '#f2c72e', ipv4: '#4fc3e6', ipv6: '#4fc3e6', phone_number: '#f08bc0', date_of_birth: '#8fd86c',
@@ -17,8 +19,11 @@ const COLORS = { email: '#f2c72e', ipv4: '#4fc3e6', ipv6: '#4fc3e6', phone_numbe
 
 const text = ref(SAMPLE)
 const mode = ref('clear')
-const opts = reactive({ format: 'text', sql_dialect: 'mysql', replace: 'synthetic', credentials: false, mask_keys: false, locale: 'en' })
+const opts = reactive({ format: 'text', sql_dialect: 'mysql', replace: 'synthetic', credentials: false, mask_keys: false,
+  locale: 'en', ner: '', ner_case: 'none' })
 const result = ref({ segments: [], findings: [], notes: [], warnings: [] })
+const models = ref(null)
+const busy = ref(false)
 const error = ref(null)
 const hover = ref(null)
 const picked = ref(null)
@@ -45,10 +50,13 @@ const alerts = computed(() => {
 })
 
 watch([text, opts], () => { clearTimeout(timer); timer = setTimeout(run, 150) }, { immediate: true })
+// The case each model scored best with in bench/names (see README, Person names); as written for models not measured.
+watch(() => opts.ner, (m) => { opts.ner_case = m.includes('_trf') ? 'title' : m.includes('_md') ? 'lower' : 'none' })
 
 async function run() {
   ctrl?.abort()
   ctrl = new AbortController()
+  busy.value = true
   try {
     const r = await fetch('/api/mask', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: text.value, ...opts }), signal: ctrl.signal })
@@ -61,6 +69,7 @@ async function run() {
     if (e.name === 'AbortError') return
     error.value = e instanceof SyntaxError ? 'The engine is not running. Start it with python web/server.py.' : e.message
   }
+  busy.value = false
 }
 
 function markClass(s) {
@@ -92,7 +101,10 @@ function onPaste(e) {
   e.preventDefault()
   text.value = e.clipboardData.getData('text/plain')
 }
-onMounted(() => window.addEventListener('paste', onPaste))
+onMounted(async () => {
+  window.addEventListener('paste', onPaste)
+  models.value = await fetch('/api/ner').then((r) => r.json()).then((d) => d.models).catch(() => [])
+})
 onUnmounted(() => window.removeEventListener('paste', onPaste))
 </script>
 
@@ -126,6 +138,18 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
         <label class="opt"><input type="checkbox" v-model="opts.credentials" />Credentials</label>
         <label class="opt"><input type="checkbox" v-model="opts.mask_keys" />PII in JSON and YAML keys</label>
       </fieldset>
+      <fieldset>
+        <legend>Person names</legend>
+        <template v-if="models?.length">
+          <label class="sub">Model
+            <select v-model="opts.ner"><option value="">Off</option><option v-for="m in models" :key="m">{{ m }}</option></select>
+          </label>
+          <label v-if="opts.ner" class="sub">Case the model sees
+            <select v-model="opts.ner_case"><option v-for="[v, l] in CASES" :key="v" :value="v">{{ l }}</option></select>
+          </label>
+        </template>
+        <p v-else-if="models" class="note">To find names, run the server with a Python that has spaCy and a model. See Web UI in the README.</p>
+      </fieldset>
     </aside>
 
     <section class="editor">
@@ -150,6 +174,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       <div class="head">
         <h2>Findings</h2>
         <span class="count">{{ result.findings.length }} found<template v-if="unresolved">, <em>{{ unresolved }} not replaced</em></template></span>
+        <span class="busy" v-if="busy">Updating…</span>
       </div>
       <p class="empty" v-if="!result.findings.length">{{ text ? 'No personal data found with these settings.' : 'Findings appear here as you type.' }}</p>
       <ol class="list">
@@ -166,10 +191,15 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       </ol>
       <div class="detail">
         <template v-if="detail">
-          <h3>Pattern <code>{{ detail.pattern }}</code></h3>
-          <pre class="regex" v-if="detail.regex">{{ detail.regex }}</pre>
-          <p v-else>Found by a model, not a catalog pattern.</p>
-          <p v-if="detail.validator">Each match is checked by the <code>{{ detail.validator }}</code> validator.</p>
+          <template v-if="detail.pattern === 'ner'">
+            <h3>Model <code>{{ opts.ner }}</code></h3>
+            <p>The spaCy model tagged this as a person's name. No catalog pattern or validator is involved.</p>
+          </template>
+          <template v-else>
+            <h3>Pattern <code>{{ detail.pattern }}</code></h3>
+            <pre class="regex">{{ detail.regex }}</pre>
+            <p v-if="detail.validator">Each match is checked by the <code>{{ detail.validator }}</code> validator.</p>
+          </template>
           <p>Found at level {{ detail.level }}<template v-if="detail.level">, inside {{ where(detail) }}</template>.</p>
         </template>
         <p v-else class="empty">Point at a finding to see the pattern that matched it.</p>
@@ -258,6 +288,9 @@ mark { color: inherit; border-radius: 2px; }
 .rep::before { content: '⟶ '; color: var(--slate); }
 .why { font-size: 13px; color: var(--alarm); }
 .empty { color: var(--slate); font-size: 14px; }
+.note { margin: 0; font-size: 13px; color: var(--slate); }
+.busy { margin-left: auto; font-size: 13px; color: var(--slate); animation: appear 0s 0.4s both; }
+@keyframes appear { from { visibility: hidden; } }
 .detail { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 13px; }
 .detail h3 { margin: 0 0 6px; font-size: 13px; }
 .detail p { margin: 6px 0 0; color: var(--slate); }

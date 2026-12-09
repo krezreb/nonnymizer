@@ -9,6 +9,13 @@ CASES = ("none", "lower", "title")
 _KEEP = {"tok2vec", "transformer", "ner"}
 
 
+def _strip(ent):
+    """An entity's span without surrounding whitespace: spaCy can tag a final newline token as part of a name."""
+    t = ent.text
+    s = ent.start_char + len(t) - len(t.lstrip())
+    return s, s + len(t.strip())
+
+
 def _same_len(c, mapped):
     return mapped if len(mapped) == 1 else c
 
@@ -42,5 +49,5 @@ class SpacyNER:
     def find(self, texts):
         """Character spans of person names, one list per text."""
         docs = self.nlp.pipe((normalize(t, self.case) for t in texts), batch_size=self.batch_size)
-        return [[(e.start_char, e.end_char) for e in d.ents if e.label_ == "PERSON" and any(c.isalpha() for c in e.text)]
+        return [[_strip(e) for e in d.ents if e.label_ == "PERSON" and any(c.isalpha() for c in e.text)]
                 for d in docs]
