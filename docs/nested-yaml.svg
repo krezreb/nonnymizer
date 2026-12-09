@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" role="img" aria-labelledby="t d">
-<title id="t">How nonny traverses formats nested in a file</title>
+<title id="t">How nonny traverses nested formats: YAML</title>
 <desc id="d">A YAML file holds a Base64 block. nonny parses the YAML (level 0), takes the string scalar (level 1), decodes the Base64 (level 2), finds JSON inside and takes each string literal (level 3). Patterns find an email address and an IP address at level 3. Mask replaces them there, then re-encodes JSON, Base64 and YAML back out, so the output is valid YAML with a new Base64 block.</desc>
 <style>
 text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:14px;fill:#e6edf3}
 .sans{font-family:system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif}
 .h{font-size:18px;font-weight:600}
-.sub{font-size:13px;fill:#8b949e}
+.tab{font-size:13px;fill:#8b949e}.tab.on{fill:#e6edf3}
 .small{font-size:11px;fill:#8b949e}
 .codec{font-size:13px}
 .badge{font-size:12px;font-weight:700}
@@ -39,7 +39,11 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',m
 </style>
 <rect x="0.5" y="0.5" width="899" height="439" rx="14" fill="#0d1117" stroke="#30363d"/>
 <text class="sans h" x="28" y="38">Traversing nested formats</text>
-<text class="sans sub" x="872" y="38" text-anchor="end">nonny mask config.yaml --format yaml</text>
+<rect x="682" y="23" width="52" height="22" rx="11" fill="#58a6ff" fill-opacity=".15" stroke="#58a6ff"/>
+<text class="sans tab on" x="708" y="38" text-anchor="middle">YAML</text>
+<text class="sans tab" x="758" y="38" text-anchor="middle">SQL</text>
+<text class="sans tab" x="804" y="38" text-anchor="middle">Logs</text>
+<text class="sans tab" x="852" y="38" text-anchor="middle">JSON</text>
 
 <!-- spine -->
 <line x1="45" y1="92" x2="45" y2="168" stroke="#30363d" stroke-width="2" class="a2"/>
