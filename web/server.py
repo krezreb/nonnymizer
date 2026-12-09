@@ -13,6 +13,7 @@ import os
 import secrets
 import sys
 import threading
+import traceback
 from contextlib import nullcontext
 from functools import cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -137,6 +138,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply(200, explore(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))))
         except (ValueError, RuntimeError) as e:
             self.reply(400, {"error": str(e)})
+        except Exception as e:  # an engine bug: show it in the UI rather than a dropped connection
+            traceback.print_exc()
+            self.reply(500, {"error": f"The engine failed ({type(e).__name__}: {e}). The server log has the traceback."})
 
     def reply(self, status, body):
         data = json.dumps(body).encode()

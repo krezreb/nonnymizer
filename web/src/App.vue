@@ -67,6 +67,7 @@ async function run() {
     if (picked.value >= data.findings.length) picked.value = null
   } catch (e) {
     if (e.name === 'AbortError') return
+    result.value = { segments: [], findings: [], notes: [], warnings: [] }  // not the previous settings' findings
     // A refusal or a bad request comes back as JSON with its reason; no answer, or not JSON, means no engine.
     error.value = e instanceof SyntaxError || e instanceof TypeError ? 'The engine is not running. Start it with make up.' : e.message
   }

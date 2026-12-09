@@ -532,6 +532,15 @@ def test_web_explore_segments():
         assert sorted(i for s in marks for i in s["ids"]) == list(range(len(r["findings"]))), f.name
 
 
+def test_invalid_yaml_is_an_input_error():
+    """Invalid YAML is a ValueError (the CLI's input error) that does not quote the input."""
+    try:
+        Engine().mask_text('GET /x {"email": "bob@example.org", "x": 1}\n', "yaml")
+        raise AssertionError("no error")
+    except ValueError as e:
+        assert "line 1, column" in str(e) and "bob" not in str(e), e
+
+
 def test_ner_span_strips_whitespace():
     from types import SimpleNamespace
     from nonnymizer.ner import _strip

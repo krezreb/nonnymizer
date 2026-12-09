@@ -361,7 +361,13 @@ def detect_yaml(node):
             for i, v in enumerate(n.value):
                 walk(v, f"{at}/{i}", n.flow_style)
 
-    for d, doc in enumerate(yaml.compose_all(node.text, Loader=yaml.SafeLoader)):
+    try:
+        docs = list(yaml.compose_all(node.text, Loader=yaml.SafeLoader))
+    except yaml.YAMLError as e:  # PyYAML's message quotes the input line: keep only where and what
+        mark = getattr(e, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        raise ValueError(f"input is not valid YAML{where}: {getattr(e, 'problem', None) or type(e).__name__}") from None
+    for d, doc in enumerate(docs):
         if doc is not None:
             walk(doc, f"/{d}" if d else "", False)
     return out
