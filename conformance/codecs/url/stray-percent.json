@@ -1,0 +1,28 @@
+{
+  "format": "text",
+  "input": "GET /x?d=100%&u=alice%40example.com HTTP/1.1\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        16,
+        35
+      ],
+      "path": [
+        {
+          "codec": "url",
+          "range": [
+            4,
+            35
+          ]
+        }
+      ],
+      "span": [
+        12,
+        29
+      ]
+    }
+  ],
+  "masked": "GET /x?d=100%&u=__EMAIL_ADDRESS__ HTTP/1.1\n"
+}

@@ -61,6 +61,11 @@ impl Codec {
         *P.get_or_init(|| all.iter().map(|c| (*c, c.def()["priority"].as_i64().unwrap_or(100))).collect()).get(&self).unwrap_or(&100)
     }
 
+    /// A content encoding (url, base64, html entities), not a format container (JSON, YAML, SQL strings).
+    pub fn transform(self) -> bool {
+        self.def()["kind"].as_str() == Some("transform")
+    }
+
     pub fn opaque(self) -> bool {
         self.def()["opaque"].as_bool().unwrap_or(false)
     }
@@ -471,7 +476,7 @@ fn url_stop(c: char) -> bool {
 }
 
 fn html_stop(c: char) -> bool {
-    "<>\"'".contains(c) || py_isspace(c)
+    "<>\"'\r\n".contains(c) // a run spans spaces, so a decoded phrase ("José García") is one node
 }
 
 /// Maximal runs of non-stop characters that contain an anchor match.
@@ -509,34 +514,38 @@ fn hexbyte(raw: &[u8], i: usize) -> Option<u8> {
     }
 }
 
-fn decode_url(raw: &str, plus: bool) -> Option<(String, SegMap)> {
+/// The character the valid UTF-8 escape at raw[i..] encodes and the escape's length.
+fn url_char(b: &[u8], i: usize) -> Option<(char, usize)> {
+    let need = match hexbyte(b, i)? {
+        0x00..=0x7F => 1,
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF7 => 4,
+        _ => return None,
+    };
+    let mut bs = vec![];
+    for k in 0..need {
+        bs.push(hexbyte(b, i + 3 * k)?);
+    }
+    Some((std::str::from_utf8(&bs).ok()?.chars().next()?, 3 * need))
+}
+
+/// A '%' that starts no valid escape stays a literal character, as WHATWG percent-decoding leaves it.
+fn decode_url(raw: &str, plus: bool) -> (String, SegMap) {
     let b = raw.as_bytes();
     let mut seg = Seg::new();
     let mut i = 0;
     while i < raw.len() {
-        if b[i] == b'%' {
-            let b0 = hexbyte(b, i)?;
-            let need = match b0 {
-                0x00..=0x7F => 1,
-                0xC0..=0xDF => 2,
-                0xE0..=0xEF => 3,
-                0xF0..=0xF7 => 4,
-                _ => return None,
-            };
-            let mut bs = vec![];
-            for k in 0..need {
-                bs.push(hexbyte(b, i + 3 * k)?);
-            }
-            let s = std::str::from_utf8(&bs).ok()?;
-            seg.push(s.chars().next()?, i);
-            i += 3 * need;
+        if let Some((c, n)) = if b[i] == b'%' { url_char(b, i) } else { None } {
+            seg.push(c, i);
+            i += n;
         } else {
             let c = raw[i..].chars().next().unwrap();
             seg.push(if plus && c == '+' { ' ' } else { c }, i);
             i += c.len_utf8();
         }
     }
-    Some(seg.finish(raw.len()))
+    seg.finish(raw.len())
 }
 
 fn detect_url(tree: &Tree, pidx: usize) -> Vec<Node> {
@@ -547,7 +556,8 @@ fn detect_url(tree: &Tree, pidx: usize) -> Vec<Node> {
     for (s, e) in runs(&node.text, anchor, url_stop) {
         let raw = &node.text[s..e];
         let plus = raw.contains('+') && !raw.contains("%20");
-        if let Some((text, map)) = decode_url(raw, plus) {
+        let (text, map) = decode_url(raw, plus);
+        if text != raw {
             let hexes: Vec<&str> = anchor.find_iter(raw).map(|m| m.as_str()).collect();
             let lower = hexes.iter().any(|h| *h != h.to_uppercase()) && !hexes.iter().any(|h| *h != h.to_lowercase());
             out.push(Node::child(node, pidx, s, e, text, Codec::Url, Some(map), Style { plus, lower, ..Style::default() }));
@@ -1107,6 +1117,22 @@ fn detect_all(tree: &Tree, n: usize) -> Vec<Node> {
     v
 }
 
+/// Whether transform region `c` replaces the transform regions `inner`, which it strictly contains: they are
+/// detected again in c's decoded text, one level deeper (base64 in a URL: url, then base64). Format containers are
+/// never replaced. A base64 block must decode unchanged in c, where a URL's '+' would become a space.
+fn encloses(text: &str, c: &Node, inner: &[Node]) -> bool {
+    if !c.codec.transform() || c.map.is_none() {
+        return false;
+    }
+    inner.iter().all(|h| {
+        h.codec.transform()
+            && c.start <= h.start
+            && h.end <= c.end
+            && (h.start, h.end) != (c.start, c.end)
+            && (h.map.is_some() || c.from_parent(h.start, h.end).is_some_and(|(i, j)| c.text[i..j] == text[h.start..h.end]))
+    })
+}
+
 fn expand(tree: &mut Tree, n: usize, extra: Vec<Node>, max_depth: usize, budget: &mut i64, notes: &mut Notes) {
     if tree.nodes[n].level >= max_depth {
         if !detect_all(tree, n).is_empty() {
@@ -1119,17 +1145,16 @@ fn expand(tree: &mut Tree, n: usize, extra: Vec<Node>, max_depth: usize, budget:
         cands.extend(detect_all(tree, n));
     }
     cands.sort_by_cached_key(|c| (c.codec.priority(), c.start));
-    let mut taken: Vec<(usize, usize)> = vec![];
-    let mut accepted: Vec<Node> = vec![];
+    let mut accepted: Vec<Node> = vec![]; // disjoint, sorted by start
     for c in cands {
-        let i = taken.partition_point(|a| a.0 <= c.start);
-        if (i > 0 && taken[i - 1].1 > c.start) || (i < taken.len() && taken[i].0 < c.end) {
+        let lo = accepted.partition_point(|a| a.end <= c.start);
+        // accepted[lo..hi] overlap c; with an empty region ("" in JSON) at c.start, hi < lo, as in Python's a[lo:hi]
+        let hi = accepted.partition_point(|a| a.start < c.end).max(lo);
+        if lo < hi && !encloses(&tree.nodes[n].text, &c, &accepted[lo..hi]) {
             continue;
         }
-        taken.insert(i, (c.start, c.end));
-        accepted.push(c);
+        accepted.splice(lo..hi, [c]);
     }
-    accepted.sort_by_key(|c| c.start);
     for c in accepted {
         *budget -= c.text.chars().count() as i64;
         tree.nodes.push(c);

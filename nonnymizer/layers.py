@@ -569,21 +569,28 @@ def _hexbyte(raw, i):
     return None
 
 
+def _url_char(raw, i):
+    """The character the valid UTF-8 escape at raw[i:] encodes and the escape's length, or None."""
+    b0 = _hexbyte(raw, i)
+    need = 0 if b0 is None else 1 if b0 < 0x80 else 2 if 0xC0 <= b0 < 0xE0 else 3 if 0xE0 <= b0 < 0xF0 else 4 if 0xF0 <= b0 < 0xF8 else 0
+    bs = [_hexbyte(raw, i + 3 * k) for k in range(need)]
+    if not need or None in bs:
+        return None
+    try:
+        return bytes(bs).decode("utf-8"), 3 * need
+    except UnicodeDecodeError:
+        return None
+
+
 def _decode_url(raw, plus):
+    """A '%' that starts no valid escape stays a literal character, as WHATWG percent-decoding leaves it."""
     out, enc, i = [], [], 0
     while i < len(raw):
         enc.append(i)
-        if raw[i] == "%":
-            b0 = _hexbyte(raw, i)
-            need = 0 if b0 is None else 1 if b0 < 0x80 else 2 if 0xC0 <= b0 < 0xE0 else 3 if 0xE0 <= b0 < 0xF0 else 4 if 0xF0 <= b0 < 0xF8 else 0
-            bs = [_hexbyte(raw, i + 3 * k) for k in range(need)]
-            if not need or None in bs:
-                return None
-            try:
-                out.append(bytes(bs).decode("utf-8"))
-            except UnicodeDecodeError:
-                return None
-            i += 3 * need
+        got = _url_char(raw, i) if raw[i] == "%" else None
+        if got:
+            out.append(got[0])
+            i += got[1]
         else:
             out.append(" " if plus and raw[i] == "+" else raw[i])
             i += 1
@@ -591,16 +598,19 @@ def _decode_url(raw, plus):
     return "".join(out), enc
 
 
-def _runs(text, anchor, stop):
-    """Maximal runs of non-`stop` characters that contain a match of `anchor`."""
+def _runs(text, anchor, stop, spaces=True):
+    """Maximal runs of characters not in `stop` (nor whitespace, with `spaces`) that contain a match of `anchor`."""
+    def ok(c):
+        return c not in stop and not (spaces and c.isspace())
+
     end = 0
     for m in anchor.finditer(text):
         if m.start() < end:
             continue
         s, end = m.start(), m.end()
-        while s > 0 and text[s - 1] not in stop and not text[s - 1].isspace():
+        while s > 0 and ok(text[s - 1]):
             s -= 1
-        while end < len(text) and text[end] not in stop and not text[end].isspace():
+        while end < len(text) and ok(text[end]):
             end += 1
         yield s, end
 
@@ -611,7 +621,7 @@ def detect_url(node):
         raw = node.text[s:e]
         plus = "+" in raw and "%20" not in raw
         dec = _decode_url(raw, plus)
-        if dec:
+        if dec[0] != raw:
             hexes = re.findall(r"%[0-9A-Fa-f]{2}", raw)
             lower = any(h != h.upper() for h in hexes) and not any(h != h.lower() for h in hexes)
             out.append(_child(node, s, e, dec[0], "url", dec[1], style={"plus": plus, "lower": lower}))
@@ -630,7 +640,7 @@ def _encode_url_char(ch, style):
 # --- html entities ---
 
 _ENTITY = re.compile(r"&(?:#([0-9]{1,7})|#[xX]([0-9A-Fa-f]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));")
-_HTML_STOP = set("<>\"'")
+_HTML_STOP = set("<>\"'\r\n")  # a run spans spaces, so a decoded phrase ("José García") is one node
 _HTML_DEFAULT = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}
 
 
@@ -660,7 +670,7 @@ def _decode_html(raw):
 
 def detect_html(node):
     out = []
-    for s, e in _runs(node.text, _ENTITY, _HTML_STOP):
+    for s, e in _runs(node.text, _ENTITY, _HTML_STOP, spaces=False):
         text, enc = _decode_html(node.text[s:e])
         if text != node.text[s:e]:
             out.append(_child(node, s, e, text, "html_entities", enc))
@@ -760,6 +770,23 @@ def build(text, fmt, max_depth, max_decoded, dialect=None):
     return root, notes
 
 
+def _encloses(node, c, inner):
+    """Whether transform region c replaces the transform regions `inner`, which it strictly contains: they are
+    detected again in c's decoded text, one level deeper (base64 in a URL: url, then base64). Format containers
+    (JSON, YAML, SQL strings) are never replaced. A base64 block must decode unchanged in c, where a URL's '+' would
+    become a space."""
+    if DEFS[c.codec]["kind"] != "transform" or c.enc is None:
+        return False
+    for h in inner:
+        if DEFS[h.codec]["kind"] != "transform" or not (c.start <= h.start and h.end <= c.end) or (h.start, h.end) == (c.start, c.end):
+            return False
+        if h.enc is None:
+            m = c.from_parent(h.start, h.end)
+            if m is None or c.text[m[0]:m[1]] != node.text[h.start:h.end]:
+                return False
+    return True
+
+
 def _expand(node, extra, max_depth, budget, notes):
     if node.level >= max_depth:
         if any(d(node) for d in DETECTORS):
@@ -769,14 +796,12 @@ def _expand(node, extra, max_depth, budget, notes):
     if not node.style.get("scan_only"):
         for d in DETECTORS:
             cands += d(node)
-    starts, ends, accepted = [], [], []
+    starts, ends, accepted = [], [], []  # disjoint, sorted
     for c in sorted(cands, key=lambda c: (DEFS[c.codec]["priority"], c.start)):
-        i = bisect.bisect_right(starts, c.start)
-        if (i and ends[i - 1] > c.start) or (i < len(starts) and starts[i] < c.end):
+        lo, hi = bisect.bisect_right(ends, c.start), bisect.bisect_left(starts, c.end)  # accepted[lo:hi] overlap c
+        if lo < hi and not _encloses(node, c, accepted[lo:hi]):
             continue
-        starts.insert(i, c.start)
-        ends.insert(i, c.end)
-        accepted.insert(i, c)
+        starts[lo:hi], ends[lo:hi], accepted[lo:hi] = [c.start], [c.end], [c]
     for c in accepted:
         budget[0] -= len(c.text)
         if budget[0] < 0:

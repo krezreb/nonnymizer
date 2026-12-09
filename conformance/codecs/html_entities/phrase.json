@@ -1,0 +1,28 @@
+{
+  "format": "text",
+  "input": "<p>Jos&eacute; Garc&iacute;a &lt;jose&#64;example.com&gt; wrote:</p>\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        33,
+        53
+      ],
+      "path": [
+        {
+          "codec": "html_entities",
+          "range": [
+            3,
+            64
+          ]
+        }
+      ],
+      "span": [
+        15,
+        31
+      ]
+    }
+  ],
+  "masked": "<p>Jos&eacute; Garc&iacute;a &lt;__EMAIL_ADDRESS__&gt; wrote:</p>\n"
+}

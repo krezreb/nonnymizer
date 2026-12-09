@@ -1,0 +1,64 @@
+{
+  "format": "text",
+  "input": "GET /cb?state=eyJ1c2VyIjoiYm9iQGV4YW1wbGUub3JnIn0&email=alice%40example.com\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 3,
+      "source": [
+        14,
+        49
+      ],
+      "path": [
+        {
+          "codec": "url",
+          "range": [
+            4,
+            75
+          ]
+        },
+        {
+          "codec": "base64",
+          "range": [
+            10,
+            45
+          ]
+        },
+        {
+          "codec": "json_string",
+          "range": [
+            9,
+            24
+          ],
+          "at": "/user"
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    },
+    {
+      "category": "email",
+      "level": 1,
+      "source": [
+        56,
+        75
+      ],
+      "path": [
+        {
+          "codec": "url",
+          "range": [
+            4,
+            75
+          ]
+        }
+      ],
+      "span": [
+        52,
+        69
+      ]
+    }
+  ],
+  "masked": "GET /cb?state=eyJ1c2VyIjoiX19FTUFJTF9BRERSRVNTX18ifQ&email=__EMAIL_ADDRESS__\n"
+}
