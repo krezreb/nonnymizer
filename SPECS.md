@@ -1,6 +1,6 @@
 Build **nonnymizer**, a library and CLI that find personally identifiable information (PII) in text, including PII hidden inside nested encodings, and mask it with realistic synthetic values while preserving the input format and every encoding layer.
 
-Detection and masking run on a **pattern catalog**: versioned, language-neutral regex patterns with validators. A **System One (S1) model** and a **large language model (LLM)** are used to grow the catalog: the S1 model answers "is there still PII here?", and the LLM writes or amends patterns when the answer is yes. Production masking needs neither model.
+Detection and masking run on a **pattern catalog**: versioned, language-neutral regex patterns with validators. PII without a pattern, notably person names in free text, can also go through an optional local **named entity recognition (NER) model** (see Routing: patterns and NER). A **System One (S1) model** and a **large language model (LLM)** are used to grow the catalog: the S1 model answers "is there still PII here?", and the LLM writes or amends patterns when the answer is yes. Production masking needs neither the S1 model nor the LLM.
 
 The first implementation is Python. A Rust implementation is planned for throughput. Shared data files (pattern catalog, codec definitions, conformance fixtures) are read by both; codec and engine logic is implemented once per language.
 
@@ -16,7 +16,8 @@ Status: Draft implementation specification. API names, defaults, and rollout sta
 | Codec catalog | The set of supported encodings and formats, each with a detector, decoder, and encoder. Definitions and test vectors are shared; code is per language. |
 | Chunk | A fixed-size slice of the input stream, default 12 KiB. |
 | Level | Depth of an encoding layer. Level 0 is the input as parsed by its top-level format; each decoded nested encoding adds one level. |
-| Node | One decoded region at one level, with a mapping back to its parent. |
+| Node | One decoded region at one level, with a mapping back to its parent. A node is a format container (a JSON, YAML or SQL string literal, a SQL comment, yielded by the format parser) or a transform (a url, base64 or HTML entity encoding, found anywhere). |
+| NER model | An optional local named entity recognition model (spaCy) that finds person names in decoded text. Python only. |
 | Window | A slice of decoded text sized for one S1 request. |
 
 ## Goals and scope
@@ -25,7 +26,7 @@ The program has five modes:
 
 1. **detect** — Locate PII and return categories and span locations. Never modify the input.
 2. **train** — Run test data through an S1 model and an LLM to find PII that the current pattern catalog misses, and write an amended catalog.
-3. **mask** — Replace PII found by the pattern catalog with synthetic values. No S1 model, no LLM, no network access.
+3. **mask** — Replace PII found by the pattern catalog (and the NER model, when one is given) with synthetic values. No S1 model, no LLM, no network access.
 4. **unmask** — Put the original values back in place of hash tokens (`--replace hash`), from a keymap that mask wrote.
 5. **reverse** — Mask the input with hash tokens, pipe it to a command (for example an LLM client), and unmask the command's output. The caller sees its data in the clear; the command and the service behind it see only tokens. The command is not run unless masking is complete.
 
@@ -35,7 +36,7 @@ Required top-level input formats are plain text (including logs and stack traces
 
 Required nested encodings are listed in the codec catalog section. Nesting is arbitrary up to a configured depth: a URL-encoded string inside a stack trace, a Base64 block scalar inside a YAML file, JSON inside that Base64, and so on.
 
-The operation is called masking. It uses synthetic substitution and may preserve repeated-entity relationships; this alone does not establish irreversible anonymization or removal of all identifying context. Mask mode detects only what the catalog expresses. Names and addresses without a structural anchor may not be expressible as patterns; train mode measures this residual.
+The operation is called masking. It uses synthetic substitution and may preserve repeated-entity relationships; this alone does not establish irreversible anonymization or removal of all identifying context. Mask mode detects only what the catalog expresses, plus person names the optional NER model finds. Names and addresses without a structural anchor (a field name) are not expressible as patterns; addresses without one are not detected, and train mode measures this residual.
 
 Out of initial scope: OCR, images, audio, arbitrary binary files, encryption, compressed payloads, execution of SQL, database migration, encodings not in the codec catalog, and a guarantee of complete PII removal.
 
@@ -83,14 +84,14 @@ An amendment is accepted only if all of these hold:
 
 ### Mode 3: mask
 
-Input: a file or stdin and a pattern catalog. Never uses an S1 model, an LLM, or the network.
+Input: a file or stdin, a pattern catalog, and optionally a local NER model. Never uses an S1 model, an LLM, or the network.
 
 1. Read the input in chunks with read-ahead.
-2. Build the encoding tree, run the catalog on every node, validate and resolve findings.
+2. Build the encoding tree, run the catalog (and the NER model) on every node, validate and resolve findings.
 3. Generate a replacement for each finding, apply it in the innermost node, and re-encode through every level back to the original encoding (see Codec catalog).
 4. Validate the re-encoded output for each format and codec layer that was edited, and write it.
 
-Output: masked text on stdout or `--output`, and an optional report. `complete` status means every catalog match was replaced and every edited layer re-encoded and validated. It does not mean that the output contains no PII.
+Output: masked text on stdout or `--output`, and an optional report. `complete` status means every catalog and NER match was replaced and every edited layer re-encoded and validated. It does not mean that the output contains no PII.
 
 ## Model backends
 
@@ -163,7 +164,7 @@ Replacing Kev with another S1 model is a config change. Each S1 model needs its 
 
 ### Optional: S1 span localization (detect mode, experimental)
 
-The S1 API returns decisions, not spans. Detect mode may optionally localize contextual entities with the S1 model: tokenize a positive window in the program, keep exact offsets, ask independent `noul` questions for contiguous token windows (up to `--max-span-tokens`, default 8) with each candidate's text and occurrence in the question, and merge accepted adjacent candidates. Cap questions per window. Reaching a cap produces an unresolved result, not a silently skipped candidate. This feature does not affect mask mode, whose output must come from the catalog alone.
+The S1 API returns decisions, not spans. Detect mode may optionally localize contextual entities with the S1 model: tokenize a positive window in the program, keep exact offsets, ask independent `noul` questions for contiguous token windows (up to `--max-span-tokens`, default 8) with each candidate's text and occurrence in the question, and merge accepted adjacent candidates. Cap questions per window. Reaching a cap produces an unresolved result, not a silently skipped candidate. This feature does not affect mask mode, whose output must come from the catalog and the local NER model alone.
 
 ## Program execution
 
@@ -202,8 +203,8 @@ loop:
 ### Per-chunk pipeline
 
 1. Build the encoding tree for the buffer: run codec detectors on the level-0 text, decode accepted regions into child nodes, and repeat on each child up to `--max-depth` (default 4).
-2. Run all catalog patterns on the text of every node at every level. Patterns run on encoded text too, so a false-positive decode never hides PII from the outer level.
-3. Validate matches (category validators), resolve overlaps, and deduplicate findings that refer to the same source bytes through different levels. Prefer the innermost validated finding.
+2. Run all catalog patterns on the text of every node at every level. Patterns run on encoded text too, so a false-positive decode never hides PII from the outer level. With a NER model, run it as described in Routing: patterns and NER.
+3. Validate matches (category validators), resolve overlaps, and deduplicate findings that refer to the same source bytes through different levels. Prefer the innermost validated finding. A match on an outer level whose span maps exactly onto decoded text moves down to that node; one that cuts through an encoded region is reported as unresolved, unless a decoded finding covers the same bytes.
 4. Mode-specific step: emit findings (detect), run the S1/LLM loop (train), or generate replacements and re-encode (mask).
 5. Write output and findings for `[cursor, emit_end)`.
 
@@ -263,6 +264,28 @@ Rules:
 - **Provenance** records `source` (`human` or `llm`), creation date, and for LLM amendments the training run ID, the LLM model ID, and the rationale.
 - **Deterministic output.** Train mode writes patterns sorted by `id`, with stable key order and two-space indentation, so catalog diffs are reviewable.
 
+## Routing: patterns and NER
+
+Every route sees decoded text: the encoding tree decodes each nested region into its own node first, so neither patterns nor the NER model need to know about escapes and encodings.
+
+| PII | Route |
+| - | - |
+| Email, IPv4, IPv6, phone number, payment card, IBAN, SSN | Catalog patterns with validators. Phone numbers without a country code, and dates of birth, need a field name next to the value. |
+| Person names in a named field (`"first_name": "…"`, `"surname": "…"`, `"full_name": "…"`) | Catalog patterns (`first_name.field`, `last_name.field`, `person_name.field`). The value must be quoted, so that an unquoted `null` or number is never taken for a name. |
+| Postal addresses in a named field (`"address": "…"`, `"shipping_address": "…"`, `"street": "…"`) | Catalog pattern `postal_address.field`. The value must be quoted and contain a space, so that a host name or `ip:port` under an `address` key is not taken for a postal address. |
+| Person names anywhere else | The NER model (`--ner MODEL`, a spaCy model), PERSON entities as `person_name` findings with pattern `ner`. |
+| Postal addresses anywhere else | Not detected. |
+
+NER rules:
+
+- The model runs on the text of every node outside mapping keys, so a value is read with its context (a JSON string with its field name), in batches per scan.
+- After the move down to the deepest node (see Per-chunk pipeline), a span is kept only if it maps exactly onto decoded text. A span that cuts through or swallows an encoded region (the model reading escapes or Base64), or that lies in a mapping key, is dropped, not reported as unresolved: model output must never stop mask mode.
+- Catalog matches own their text. An NER span that overlaps a catalog finding in the same node keeps only its parts outside it, trimmed to begin and end with a letter or digit (`Alice alice@example.com` gives the name `Alice` and the email).
+- The allowlist applies to NER spans as to pattern matches.
+- `--ner-case lower|title` changes the case of the text the model sees, without changing any offset.
+- Train mode masks with the NER model when one is given, so that the LLM is asked only about PII that neither route finds. The S1 residual check masks NER findings too.
+- NER is Python only. Its output depends on the model and its version: pin both (`NER_MODEL`, `NER_MODEL_VERSION` in the Makefile). The conformance fixtures and the Python-Rust comparison run without NER.
+
 ## Codec catalog and nested encodings
 
 ### Model
@@ -292,7 +315,7 @@ Each codec in the catalog defines:
 | Field | Meaning |
 | - | - |
 | `id` | Stable name, for example `url`, `base64`, `html_entities`. |
-| `kind` | `container` (yields several regions with structure: `json`, `yaml`, `sql`) or `transform` (one region in, one decoded value out). |
+| `kind` | `container` (a region the format parser yields: JSON, YAML and SQL string literals, SQL comments) or `transform` (a content encoding found anywhere: one region in, one decoded value out). |
 | `mapping` | `segment` if each decoded character maps to a contiguous encoded segment (URL, HTML entities, backslash escapes, JSON string escapes), or `block` if not (Base64). |
 | `output` | `text` or `bytes`. Bytes become a text node only if they decode as strict UTF-8; otherwise the node is binary, is not scanned, and is reported. |
 | `style` | Parameters captured by the detector that the encoder needs to reproduce the original form exactly. |
@@ -305,22 +328,22 @@ The detector, decoder, and encoder are implemented per language. Their behavior 
 
 | Codec | Kind / mapping | Detection | Style captured |
 | - | - | - | - |
-| `json` | container | Top-level format, or a `{...}` object in text that parses completely as JSON. Yields one `json_string` node per string literal | Indentation is not reformatted: edits are applied to string literals in place |
+| `json` | container | Top-level format, a `{...}` object in text that parses completely as JSON, or a node whose whole text is one JSON string literal with escapes (a double `json_encode`). Yields one `json_string` node per string literal | Indentation is not reformatted: edits are applied to string literals in place |
 | `yaml` | container | Top-level format only. Yields one `yaml_scalar` node per string scalar | Scalar style (plain, quoted, literal), indentation. A plain scalar that a replacement would make invalid or change in type is rewritten in single quotes. Folded and multi-line flow scalars are scan-only |
 | `jsonl` | container | Top-level format only. Each non-blank line is one JSON document; an invalid line is reported and scanned as plain text | As `json` |
 | `sql` | container | Top-level format only, with `--sql-dialect`. Yields `sql_string` nodes for string literals and `sql_comment` nodes for comments. Quoted identifiers are not literals | Quote character and escape convention per literal |
-| `sql_string` | transform / segment | String literals: `'...'` with doubled quotes in every dialect; backslash escapes in `mysql` (also `"..."` strings) and in `postgres` `E'...'`; `postgres` dollar-quoted `$tag$...$tag$` | Which characters were escaped and how |
-| `json_string` | transform / segment | String literals of a detected JSON value | Which characters were escaped and how (`\uXXXX`, `\/`) |
-| `html_entities` | transform / segment | `&name;`, `&#NNN;`, `&#xHH;` sequences | Named, decimal, or hexadecimal form per character; hex case |
-| `url` | transform / segment | At least one `%HH` sequence, and decoding changes the text | `+` or `%20` for space; hex case; which characters were encoded |
-| `base64` | transform / block | Base64 alphabet run of at least 16 characters (24 if not padded) that decodes to strict UTF-8 with at least 95% printable characters | Standard or URL-safe alphabet; padding; line width; line ending; indentation is owned by the parent container |
+| `sql_string` | container / segment | String literals: `'...'` with doubled quotes in every dialect; backslash escapes in `mysql` (also `"..."` strings) and in `postgres` `E'...'`; `postgres` dollar-quoted `$tag$...$tag$` | Which characters were escaped and how |
+| `json_string` | container / segment | String literals of a detected JSON value | Which characters were escaped and how (`\uXXXX`, `\/`) |
+| `html_entities` | transform / segment | `&name;`, `&#NNN;`, `&#xHH;` sequences. The region is the run around them up to `<`, `>`, a quote or a line break, spaces included, so a decoded phrase (`José García`) is one node | Named, decimal, or hexadecimal form per character; hex case |
+| `url` | transform / segment | At least one `%HH` sequence, and decoding changes the text. The region is the run around it up to whitespace or a character URLs do not contain unescaped. A `%` that starts no valid UTF-8 escape stays a literal character, as WHATWG percent-decoding leaves it (`100%` next to `alice%40example.com`). Form-encoded text without any `%HH` (`name=Alice+Smith`) is not detected | `+` or `%20` for space; hex case; which characters were encoded |
+| `base64` | transform / block | Base64 alphabet run of at least 16 characters before any padding (24 when padding is due but missing) that decodes to strict UTF-8 with at least 95% printable characters | Standard or URL-safe alphabet; padding; line width; line ending; indentation is owned by the parent container |
 
 Extension points, not initial requirements: hex, quoted-printable, JWT (three Base64url segments), gzip or zlib inside Base64 (requires a decompressed-size limit), XML.
 
 ### Detection rules
 
 - A region is accepted only if it **round-trips**: `encode(decode(region), style) == region`, byte for byte. A region that decodes but does not round-trip is scan-only: findings in it are reported, and mask mode marks them unresolved unless `--partial` is set.
-- When several detectors accept the same region, the highest priority wins. The losing interpretations are not decoded.
+- When detected regions overlap, the highest priority wins and the losing interpretations are not decoded, with one exception: a transform region that strictly contains other transform regions replaces them, and they are detected again in its decoded text one level deeper (a Base64 token in a URL query string: `url`, then `base64` inside it). A contained Base64 block is replaced only if it decodes unchanged in the outer region, where a URL's `+` would become a space. Format containers are never replaced.
 - Decoding never runs "until the output stops changing". Depth is bounded by `--max-depth`, total decoded bytes per chunk by `--max-decoded` (default 8 times the chunk size). Reaching a limit is reported.
 - Malformed encodings are left untouched and reported.
 
@@ -410,7 +433,7 @@ Keep the replacement mapping in memory only. Do not log or persist it by default
 
 Conformance fixtures (`conformance/`) contain inputs with expected detect reports and expected mask output in placeholder mode; both implementations run them. Synthetic replacement is deterministic (per-category counters in the same order), so synthetic output is also byte-identical across languages. `tests/compare_impls.py` generates inputs for every format, runs both CLIs, and fails unless masked output and detect findings are identical; it also reports timings.
 
-The Rust implementation (`rust/`) provides `detect`, `mask`, and `check` for every format and codec, with the same options. It embeds the shared catalog, schema, and codec definitions at build time. Train mode and the S1 backends stay Python-only: they are bounded by model latency, not by local processing. Rust-specific notes:
+The Rust implementation (`rust/`) provides `detect`, `mask`, and `check` for every format and codec, with the same options except `--ner`. It embeds the shared catalog, schema, and codec definitions at build time. Train mode, the S1 backends and the NER model stay Python-only: they are bounded by model latency, not by local processing. Rust-specific notes:
 
 - Input encoding is UTF-8 only.
 - YAML is parsed with `saphyr-parser` (YAML 1.2). Plain scalars are typed with PyYAML's YAML 1.1 implicit rules, and block scalar spans are normalized to end at the line start, so both implementations select and edit the same scalars.
@@ -459,7 +482,7 @@ nonny mask dump.sql --format sql --sql-dialect mysql --catalog patterns.json --o
 nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
 ```
 
-Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`, `--hash-key`, `--keymap`. Unmask options: `--keymap` (required), `--output`. Reverse options: `--output`, `--report`, `--mask-keys`, `--hash-key`, `--keymap`, then `--` and the command. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonny check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
+Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`, `--hash-key`, `--keymap`. Unmask options: `--keymap` (required), `--output`. Reverse options: `--output`, `--report`, `--mask-keys`, `--hash-key`, `--keymap`, then `--` and the command. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. NER options (detect, mask, reverse, train; Python only): `--ner MODEL`, `--ner-case`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonny check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
 
 Exit codes: 0 for completed processing, 1 for invalid input or processing failure, 2 for unresolved findings or incomplete coverage. Detect does not fail merely because PII was found. Train returns 2 if unresolved windows remain.
 
@@ -536,5 +559,5 @@ Open decisions:
 - Whether a Bedrock-hosted S1 model can return usable decision probabilities, and which S1 model to deploy there.
 - Whether sending test data to Bedrock is acceptable, and in which AWS region.
 - LLM model choice and per-run cost budget for train mode.
-- Whether names and addresses need a mechanism beyond regex (for example word lists) once train mode measures the residual.
+- Names and addresses beyond field-anchored patterns: names go through the optional spaCy NER model (see Routing: patterns and NER). Open: a model that also labels addresses and first or last names (for example a GLiNER PII model), NER quality outside English, and a name lexicon.
 - S1 model size and serving backend, thresholds, window size, chunk-size default confirmation, nesting depth and size limits, supported languages and locales, and quality and throughput targets.

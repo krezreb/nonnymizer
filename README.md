@@ -165,7 +165,11 @@ nonny detect app.log --s1 http --s1-localize        # experimental: let the S1 m
 
 ### Person names (NER)
 
-Catalog patterns cannot find a bare name like `brent lovelace`. With `--ner MODEL`, detect and mask also run a local spaCy named entity recognition model on every decoded layer (JSON and YAML mapping keys excepted) and report its PERSON entities as `person_name` findings with pattern `ner`. Nothing leaves the machine.
+Catalog patterns find names and addresses only in named fields with quoted values (`"first_name": "Léa"`, `"surname": "Dubois"`, `"full_name": "…"`, `"shipping_address": "12 Rue de la Paix, Paris"`). They cannot find a bare name like `brent lovelace`. With `--ner MODEL`, detect, mask, reverse and train also run a local spaCy named entity recognition model on every decoded layer (JSON and YAML mapping keys excepted) and report its PERSON entities as `person_name` findings with pattern `ner`. Nothing leaves the machine.
+
+- The model reads each layer with its context, but a name is kept only where it maps onto decoded text: a span that cuts through an escape or a Base64 block is the model reading encoded bytes, and is dropped. Model output never stops mask.
+- Catalog matches win: a name span that runs into an email address keeps only the name.
+- Postal addresses outside a named field are not detected.
 
 ```bash
 nonny mask app.log --ner en_core_web_md --ner-case lower      # fast: ~170 documents/s on one CPU core
