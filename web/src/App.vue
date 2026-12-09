@@ -1,0 +1,276 @@
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+
+const SAMPLE = `2026-12-09 10:41:07 GET /login?user=alice%40example.com&next=%2Fbilling from 198.51.100.7
+2026-12-09 10:41:09 POST /api/profile {"email": "bob.martin@example.org", "phone": "+44 20 7946 0133", "dob": "1984-03-17"}
+2026-12-09 10:41:12 checkout card=4111 1111 1111 1111 iban=GB82 WEST 1234 5698 7654 32
+2026-12-09 10:41:15 X-Session: eyJ1c2VyIjoiY2Fyb2xAZXhhbXBsZS5uZXQiLCJpcCI6IjIwMy4wLjExMy45In0=
+`
+const FORMATS = [['text', 'Text and logs'], ['jsonl', 'JSON Lines'], ['json', 'JSON'], ['yaml', 'YAML'], ['sql', 'SQL']]
+const DIALECTS = ['ansi', 'postgres', 'mysql', 'sqlite']
+const REPLACE = [['synthetic', 'Synthetic values'], ['placeholder', 'Placeholders'], ['hash', 'Hash tokens']]
+const CODECS = { url: 'URL-encoded', base64: 'Base64', json_string: 'JSON string', html_entities: 'HTML entities',
+  yaml_scalar: 'YAML scalar', sql_string: 'SQL string', sql_comment: 'SQL comment' }
+const COLORS = { email: '#f2c72e', ipv4: '#4fc3e6', ipv6: '#4fc3e6', phone_number: '#f08bc0', date_of_birth: '#8fd86c',
+  payment_card: '#f59e4c', iban: '#f59e4c', ssn: '#b394f0', person_name: '#f59c9c', first_name: '#f59c9c',
+  last_name: '#f59c9c', postal_address: '#7fd9be', credential: '#9aa8f5' }
+
+const text = ref(SAMPLE)
+const mode = ref('clear')
+const opts = reactive({ format: 'text', sql_dialect: 'mysql', replace: 'synthetic', credentials: false, mask_keys: false, locale: 'en' })
+const result = ref({ segments: [], findings: [], notes: [], warnings: [] })
+const error = ref(null)
+const hover = ref(null)
+const picked = ref(null)
+const copied = ref(false)
+const backdrop = ref(null)
+const view = ref(null)
+let timer, ctrl, scrollTop = 0
+
+const color = (f) => COLORS[f.category] || '#c9cfd8'
+const where = (f) => f.path.length ? f.path.map((c) => CODECS[c] || c).join(' › ') : 'In the text'
+const focus = computed(() => hover.value ?? picked.value)
+const detail = computed(() => result.value.findings[focus.value])
+const unresolved = computed(() => result.value.findings.filter((f) => f.unresolved).length)
+// The highlights only line up with the textarea when they were computed for the text it holds now.
+const shown = computed(() => {
+  const segs = result.value.segments
+  return segs.map((s) => s.clear ?? s).join('') === text.value ? segs : [text.value]
+})
+const output = computed(() => shown.value.map((s) => s.masked ?? s).join(''))
+const alerts = computed(() => {
+  const n = {}
+  for (const a of [...result.value.notes, ...result.value.warnings]) n[a] = (n[a] || 0) + 1
+  return Object.entries(n).map(([a, k]) => (k > 1 ? `${a} (${k} times)` : a))
+})
+
+watch([text, opts], () => { clearTimeout(timer); timer = setTimeout(run, 150) }, { immediate: true })
+
+async function run() {
+  ctrl?.abort()
+  ctrl = new AbortController()
+  try {
+    const r = await fetch('/api/mask', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text.value, ...opts }), signal: ctrl.signal })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error)
+    result.value = data
+    error.value = null
+    if (picked.value >= data.findings.length) picked.value = null
+  } catch (e) {
+    if (e.name === 'AbortError') return
+    error.value = e instanceof SyntaxError ? 'The engine is not running. Start it with python web/server.py.' : e.message
+  }
+}
+
+function markClass(s) {
+  const fs = s.ids.map((i) => result.value.findings[i])
+  return { bad: fs.some((f) => f?.unresolved), on: s.ids.includes(focus.value) }
+}
+const markStyle = (s) => ({ '--hl': color(result.value.findings[s.ids[0]] || {}) })
+
+function syncScroll(e) {
+  scrollTop = e.target.scrollTop
+  if (backdrop.value) backdrop.value.scrollTop = scrollTop
+}
+
+watch(mode, async () => {
+  await nextTick()
+  const el = mode.value === 'clear' ? document.querySelector('.pane textarea') : view.value
+  if (el) el.scrollTop = scrollTop
+})
+
+async function copy() {
+  await navigator.clipboard.writeText(mode.value === 'clear' ? text.value : output.value)
+  copied.value = true
+  setTimeout(() => (copied.value = false), 1500)
+}
+
+// The masked view is read only, so a paste anywhere replaces the input and shows it masked.
+function onPaste(e) {
+  if (mode.value !== 'masked') return
+  e.preventDefault()
+  text.value = e.clipboardData.getData('text/plain')
+}
+onMounted(() => window.addEventListener('paste', onPaste))
+onUnmounted(() => window.removeEventListener('paste', onPaste))
+</script>
+
+<template>
+  <header class="bar">
+    <h1><b>nonny</b> explorer</h1>
+    <div class="toggle" role="radiogroup" aria-label="View">
+      <label :class="{ sel: mode === 'clear' }"><input type="radio" v-model="mode" value="clear" />Cleartext</label>
+      <label :class="{ sel: mode === 'masked' }"><input type="radio" v-model="mode" value="masked" />Masked</label>
+    </div>
+  </header>
+
+  <main class="grid">
+    <aside class="side">
+      <fieldset>
+        <legend>Format</legend>
+        <label v-for="[v, l] in FORMATS" :key="v" class="opt"><input type="radio" v-model="opts.format" :value="v" />{{ l }}</label>
+        <label v-if="opts.format === 'sql'" class="sub">Dialect
+          <select v-model="opts.sql_dialect"><option v-for="d in DIALECTS" :key="d">{{ d }}</option></select>
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Replace with</legend>
+        <label v-for="[v, l] in REPLACE" :key="v" class="opt"><input type="radio" v-model="opts.replace" :value="v" />{{ l }}</label>
+        <label class="sub">Names and addresses
+          <select v-model="opts.locale"><option value="en">English</option><option value="fr">French</option><option value="de">German</option></select>
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Also look for</legend>
+        <label class="opt"><input type="checkbox" v-model="opts.credentials" />Credentials</label>
+        <label class="opt"><input type="checkbox" v-model="opts.mask_keys" />PII in JSON and YAML keys</label>
+      </fieldset>
+    </aside>
+
+    <section class="editor">
+      <div class="head">
+        <h2>{{ mode === 'clear' ? 'Your text' : 'Masked output' }}</h2>
+        <span class="hint" v-if="mode === 'masked'">Read only. Paste to replace the text.</span>
+        <button class="ghost" @click="copy" :disabled="!text">{{ copied ? 'Copied' : mode === 'clear' ? 'Copy text' : 'Copy masked' }}</button>
+      </div>
+      <div class="pane" :class="mode">
+        <template v-if="mode === 'clear'">
+          <div class="layer backdrop" ref="backdrop" aria-hidden="true"><template v-for="(s, i) in shown" :key="i"><mark v-if="s.ids" :class="markClass(s)" :style="markStyle(s)">{{ s.clear }}</mark><template v-else>{{ s }}</template></template>{{ '\n' }}</div>
+          <textarea class="layer" v-model="text" @scroll="syncScroll" spellcheck="false" autofocus
+                    aria-label="Text to mask" placeholder="Paste logs, JSON, YAML or SQL here."></textarea>
+        </template>
+        <pre v-else class="layer view" ref="view" tabindex="0" aria-label="Masked output" @scroll="scrollTop = $event.target.scrollTop"><template v-for="(s, i) in shown" :key="i"><mark v-if="s.ids" :class="markClass(s)" :style="markStyle(s)" @mouseenter="hover = s.ids[0]" @mouseleave="hover = null" @click="picked = s.ids[0]" :title="s.clear">{{ s.masked }}</mark><template v-else>{{ s }}</template></template></pre>
+      </div>
+      <p class="alert" v-if="error">{{ error }}</p>
+      <p class="alert" v-for="a in alerts" :key="a">{{ a }}</p>
+    </section>
+
+    <aside class="findings">
+      <div class="head">
+        <h2>Findings</h2>
+        <span class="count">{{ result.findings.length }} found<template v-if="unresolved">, <em>{{ unresolved }} not replaced</em></template></span>
+      </div>
+      <p class="empty" v-if="!result.findings.length">{{ text ? 'No personal data found with these settings.' : 'Findings appear here as you type.' }}</p>
+      <ol class="list">
+        <li v-for="(f, i) in result.findings" :key="i">
+          <button :class="{ on: focus === i, bad: f.unresolved }" :style="{ '--hl': color(f) }"
+                  @mouseenter="hover = i" @mouseleave="hover = null" @focus="hover = i" @blur="hover = null"
+                  @click="picked = picked === i ? null : i">
+            <span class="cat"><i></i>{{ f.category.replaceAll('_', ' ') }}<small>{{ where(f) }}</small></span>
+            <code class="val">{{ f.value }}</code>
+            <code class="rep" v-if="!f.unresolved">{{ f.replacement }}</code>
+            <span class="why" v-else>{{ f.unresolved }}</span>
+          </button>
+        </li>
+      </ol>
+      <div class="detail">
+        <template v-if="detail">
+          <h3>Pattern <code>{{ detail.pattern }}</code></h3>
+          <pre class="regex" v-if="detail.regex">{{ detail.regex }}</pre>
+          <p v-else>Found by a model, not a catalog pattern.</p>
+          <p v-if="detail.validator">Each match is checked by the <code>{{ detail.validator }}</code> validator.</p>
+          <p>Found at level {{ detail.level }}<template v-if="detail.level">, inside {{ where(detail) }}</template>.</p>
+        </template>
+        <p v-else class="empty">Point at a finding to see the pattern that matched it.</p>
+      </div>
+    </aside>
+  </main>
+</template>
+
+<style>
+:root {
+  --fog: #e9edf2;
+  --paper: #fbfcfd;
+  --ink: #18202d;
+  --slate: #5a6577;
+  --rule: #cbd3de;
+  --stamp: #2f3fc8;
+  --alarm: #c8322b;
+  --mono: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--ink);
+  background: var(--fog);
+  font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+#app { display: flex; flex-direction: column; height: 100vh; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+code, pre { font-family: var(--mono); }
+
+.bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px; border-bottom: 1px solid var(--rule); background: var(--paper); }
+.bar h1 { margin: 0; font-size: 18px; font-weight: 400; color: var(--slate); letter-spacing: -0.01em; }
+.bar h1 b { color: var(--ink); font-weight: 700; }
+
+.toggle { display: flex; padding: 3px; border-radius: 8px; background: var(--fog); border: 1px solid var(--rule); }
+.toggle label { position: relative; padding: 5px 18px; border-radius: 6px; cursor: pointer; color: var(--slate); font-weight: 600; }
+.toggle input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.toggle label:has(:focus-visible) { outline: 2px solid var(--stamp); outline-offset: 1px; }
+.toggle .sel { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(24, 32, 45, 0.15); }
+.toggle .sel:last-child { background: var(--stamp); color: #fff; }
+
+.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr) 340px; }
+.side { padding: 16px 18px; border-right: 1px solid var(--rule); overflow: auto; }
+fieldset { border: 0; padding: 0; margin: 0 0 20px; }
+legend { padding: 0; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: var(--slate); }
+.opt { display: flex; gap: 8px; align-items: center; padding: 3px 0; cursor: pointer; }
+.opt input { accent-color: var(--stamp); margin: 0; }
+.sub { display: grid; gap: 2px; margin-top: 8px; font-size: 13px; color: var(--slate); }
+.sub select { padding: 4px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
+
+.editor { display: flex; flex-direction: column; min-width: 0; padding: 12px 16px 16px; }
+.head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+h2 { margin: 0; font-size: 15px; }
+.hint, .count { font-size: 13px; color: var(--slate); }
+.count em { color: var(--alarm); font-style: normal; font-weight: 600; }
+.ghost { margin-left: auto; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); cursor: pointer; font-size: 13px; }
+.ghost:hover:not(:disabled) { border-color: var(--slate); }
+
+.pane { position: relative; flex: 1; min-height: 240px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); overflow: hidden; }
+.pane.masked { border-color: var(--stamp); box-shadow: inset 4px 0 0 var(--stamp); }
+.layer { position: absolute; inset: 0; margin: 0; padding: 14px 16px; border: 0; font: 14px/1.7 var(--mono); tab-size: 4;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; scrollbar-gutter: stable; }
+textarea.layer { resize: none; background: transparent; color: var(--ink); caret-color: var(--ink); outline: none; }
+.backdrop { color: transparent; overflow: hidden; }
+mark { color: inherit; border-radius: 2px; }
+.backdrop mark { background: linear-gradient(transparent 12%, color-mix(in srgb, var(--hl) 60%, transparent) 12%, color-mix(in srgb, var(--hl) 60%, transparent) 92%, transparent 92%); }
+.backdrop mark.bad { background: none; box-shadow: inset 0 -2px 0 var(--alarm); }
+.backdrop mark.on { outline: 2px solid var(--ink); }
+.view { color: var(--ink); outline-offset: -2px; }
+.view mark { padding: 1px 0; cursor: pointer; background: linear-gradient(color-mix(in srgb, var(--hl) 38%, var(--paper)), color-mix(in srgb, var(--hl) 38%, var(--paper))) no-repeat left / 100% 100%;
+  box-shadow: inset 0 -2px 0 var(--hl); animation: tape 0.24s ease-out both; }
+.view mark.bad { background: none; box-shadow: inset 0 -2px 0 var(--alarm); text-decoration: line-through wavy var(--alarm); }
+.view mark.on { outline: 2px solid var(--ink); }
+@keyframes tape { from { background-size: 0% 100%; } }
+.alert { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--alarm); background: color-mix(in srgb, var(--alarm) 8%, var(--paper)); font-size: 13px; }
+
+.findings { display: flex; flex-direction: column; min-height: 0; padding: 12px 16px 16px; border-left: 1px solid var(--rule); background: var(--paper); }
+.list { flex: 1; overflow: auto; margin: 0 -6px; padding: 0 6px; list-style: none; }
+.list button { display: grid; gap: 1px; width: 100%; margin-bottom: 6px; padding: 7px 10px 8px; text-align: left; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); cursor: pointer; }
+.list button:hover, .list button.on { border-color: var(--ink); }
+.list button.bad { border-left: 3px solid var(--alarm); }
+.cat { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px; }
+.cat i { width: 10px; height: 10px; border-radius: 2px; background: var(--hl); flex: none; }
+.cat small { margin-left: auto; font-weight: 400; color: var(--slate); }
+.val, .rep { font-size: 13px; overflow-wrap: anywhere; }
+.rep { color: var(--stamp); }
+.rep::before { content: '⟶ '; color: var(--slate); }
+.why { font-size: 13px; color: var(--alarm); }
+.empty { color: var(--slate); font-size: 14px; }
+.detail { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 13px; }
+.detail h3 { margin: 0 0 6px; font-size: 13px; }
+.detail p { margin: 6px 0 0; color: var(--slate); }
+.regex { margin: 0; padding: 8px 10px; max-height: 140px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fog); border-radius: 6px; color: var(--ink); }
+
+@media (max-width: 1000px) {
+  #app { height: auto; }
+  .grid { grid-template-columns: 1fr; }
+  .side { display: flex; flex-wrap: wrap; gap: 0 28px; border-right: 0; border-bottom: 1px solid var(--rule); }
+  .pane { min-height: 50vh; }
+  .findings { border-left: 0; border-top: 1px solid var(--rule); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view mark { animation: none; }
+}
+</style>

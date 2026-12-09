@@ -1,0 +1,125 @@
+"""Backend for the exploratory web UI: serves web/dist and POST /api/mask, which masks pasted text with the Python
+engine and returns it as segments that line up in cleartext and masked form. It answers only requests addressed to
+localhost, because its responses hold the input's PII in the clear.
+
+    python web/server.py [--port 8765]      # then open http://127.0.0.1:8765 (after npm run build in web/)
+"""
+import argparse
+import io
+import json
+import os
+import secrets
+import sys
+from functools import cache
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run from a checkout without installing
+
+from nonnymizer import Catalog, Config, Engine  # noqa: E402
+from nonnymizer.engine import _apply  # noqa: E402
+
+DIST = Path(__file__).resolve().parent / "dist"
+LOCAL = {"localhost", "127.0.0.1", "[::1]"}
+REPLACE = ("synthetic", "placeholder", "hash")
+HASH_KEY = os.environ.get("NONNY_HASH_KEY") or secrets.token_hex(16)  # one key per server: tokens stay put while typing
+
+
+@cache
+def catalog(credentials):
+    return Catalog.load(credentials=credentials)
+
+
+def codecs(node):
+    out = []
+    while node.parent is not None:
+        out.append(node.codec)
+        node = node.parent
+    return out[::-1]
+
+
+def explore(req):
+    """Mask req["text"] like `nonny mask --partial`. Returns segments: plain strings, and {clear, masked, ids} for each
+    edited or unresolved region, where ids index into findings."""
+    if not isinstance(req, dict) or not isinstance(req.get("text"), str):
+        raise ValueError("expected a JSON object with a text string")
+    mode = req.get("replace", "synthetic")
+    if mode not in REPLACE:
+        raise ValueError(f"replace must be one of {', '.join(REPLACE)}")
+    cat = catalog(bool(req.get("credentials")))
+    cfg = Config(replace=mode, hash_key=HASH_KEY, partial=True, locale=str(req.get("locale", "en")),
+                 sql_dialect=req.get("sql_dialect") or None, mask_keys=bool(req.get("mask_keys")))
+    engine = Engine(cat, config=cfg)
+    segments, findings, notes = [], [], []
+
+    def plain(t):
+        if t and segments and isinstance(segments[-1], str):
+            segments[-1] += t
+        elif t:
+            segments.append(t)
+
+    def on_chunk(it, ok, unres, edits):
+        text, lb, done = it.root.text[it.lb:it.end], it.lb, set(ok)
+        marks = [(s, e, [(s, e, t)], []) for s, e, t in edits]
+        for f in it.findings:
+            why = None if f in done else next((u.reason for u in unres if u.node is f.node and u.src == f.src), "not replaced")
+            p = cat.get(f.pattern)
+            marks.append((f.src[0] - lb, f.src[1] - lb, [], [len(findings)]))
+            findings.append({"category": f.category, "pattern": f.pattern, "level": f.node.level, "path": codecs(f.node),
+                             "value": f.text, "replacement": None if why else engine.replacer(f.category, f.text, mode),
+                             "unresolved": why, "regex": p and p.data.get("regex"), "validator": p and p.data.get("validator")})
+        notes.extend(u.reason for u in unres if u.category is None)
+        merged = []  # overlapping marks become one segment: a Base64 block re-encoded whole holds all its findings
+        for s, e, ed, ids in sorted(marks, key=lambda m: (m[0], -m[1])):
+            if merged and s < merged[-1][1]:
+                m = merged[-1]
+                m[1], m[2], m[3] = max(m[1], e), m[2] + ed, m[3] + ids
+            else:
+                merged.append([s, e, ed, ids])
+        pos = 0
+        for s, e, ed, ids in merged:
+            plain(text[pos:s])
+            clear = text[s:e]
+            segments.append({"clear": clear, "masked": _apply(clear, [(a - s, b - s, t) for a, b, t in ed]), "ids": ids})
+            pos = e
+        plain(text[pos:])
+
+    summary = engine.mask(io.BytesIO(req["text"].encode()), io.BytesIO(), req.get("format", "text"), "utf-8",
+                          on_chunk=on_chunk)
+    return {"segments": segments, "findings": findings, "notes": notes, "warnings": summary["warnings"]}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=str(DIST), **kw)
+
+    def do_POST(self):
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        if self.path != "/api/mask" or host not in LOCAL:  # Host check: no DNS rebinding from another site
+            return self.send_error(404 if host in LOCAL else 403)
+        try:
+            status, body = 200, explore(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0))))
+        except (ValueError, RuntimeError) as e:
+            status, body = 400, {"error": str(e)}
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    a = ap.parse_args()
+    if not DIST.is_dir():
+        print(f"{DIST} not found: run `npm install && npm run build` in web/, or `npm run dev` there for the dev server",
+              file=sys.stderr)
+    print(f"nonny explorer on http://{a.host}:{a.port}", file=sys.stderr)
+    ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

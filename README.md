@@ -374,6 +374,17 @@ masked, summary = engine.mask_text("INSERT INTO u VALUES ('ann@example.com');\n"
 findings = list(engine.detect(io.BytesIO(b"mail bob@example.org"), "text"))
 ```
 
+### Web UI
+
+`web/` is an exploratory web UI, after regex101: paste text, pick the format and options, and see every finding highlighted, with the pattern that matched it. A switch flips the text between cleartext and masked; in the masked view, paste anywhere to replace the text. It runs the Python engine with `--partial`, so a finding that cannot be replaced is shown with the reason instead of stopping the output.
+
+```bash
+make web                                  # npm install, build, and serve on http://127.0.0.1:8765
+cd web && npm run dev                     # development: Vite with hot reload; run python web/server.py alongside
+```
+
+`web/server.py` uses only the Python standard library and the checkout's `nonnymizer` package. It answers only requests addressed to localhost, because its responses hold the input in the clear. Hash tokens use `NONNY_HASH_KEY` when set, otherwise a random key per server. No NER or S1 model.
+
 ## Testing
 
 Set up a development environment with the test dependencies:
@@ -399,10 +410,11 @@ python3 -m venv .venv
 | - | - |
 | `SPECS.md` | Design specification. |
 | `docs/` | Animated overviews (SVG). |
-| `Makefile` | `install_python`, `install_rust`, and `uninstall` targets. |
+| `Makefile` | `install_python`, `install_rust`, `uninstall`, and `web` targets. |
 | `nonnymizer/` | Python package: `engine.py` (chunking, scanning, masking), `layers.py` (codecs), `catalog.py`, `s1.py`, `train.py`, `cli.py`. |
 | `nonnymizer/patterns.json`, `catalog.schema.json`, `codecs.json` | Shared data, embedded in the Rust build too. |
 | `rust/` | Rust implementation. |
 | `conformance/` | Cross-language test fixtures. |
 | `tests/` | Python tests, Veil evaluation, implementation comparison, Veil corpus data. |
 | `deploy/kev/` | Docker setup for a Kev S1 model server. |
+| `web/` | Exploratory web UI (Vite and Vue) and its Python backend, `server.py`. |

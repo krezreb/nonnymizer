@@ -641,9 +641,14 @@ class Engine:
             t = encode_piece(n, t)
             n = n.parent
 
-    @staticmethod
-    def render(node, lo, hi, findings, repl):
+    @classmethod
+    def render(cls, node, lo, hi, findings, repl):
         """node.text[lo:hi] with `findings` (at or below `node`) replaced and every edited layer re-encoded."""
+        return _apply(node.text[lo:hi], cls.edits(node, lo, hi, findings, repl))
+
+    @staticmethod
+    def edits(node, lo, hi, findings, repl):
+        """The edits render makes to node.text[lo:hi]: (start, end, replacement) relative to lo, at node's level."""
         by_node, dirty, kids = {}, set(), {}
         for f in findings:
             by_node.setdefault(f.node, []).append(f)
@@ -673,7 +678,7 @@ class Engine:
                            for (s, e, t, whole) in inner for a, b in [c.enc_span(s, e)]]
             return ps
 
-        return _apply(node.text[lo:hi], [(s - lo, e - lo, t) for s, e, t, _ in pieces(node, lo, hi)])
+        return [(s - lo, e - lo, t) for s, e, t, _ in pieces(node, lo, hi)]
 
     # --- S1 residual check and optional localization ---
 
@@ -765,8 +770,9 @@ class Engine:
         yield {"type": "summary", "status": "incomplete" if nu else "complete", "findings": nf, "unresolved": nu,
                "warnings": warnings}
 
-    def mask(self, stream, out, fmt="text", encoding="utf-8", replace=None):
-        """Write masked text to the binary stream `out`. Returns the summary record; report records in .records."""
+    def mask(self, stream, out, fmt="text", encoding="utf-8", replace=None, on_chunk=None):
+        """Write masked text to the binary stream `out`. Returns the summary record; report records in .records.
+        on_chunk(it, replaced, unresolved, edits), if given, sees each chunk's findings and edits (see edits)."""
         cfg = self.config
         repl = self._repl(replace or cfg.replace)
         records, nf, nu, stopped = [], 0, 0, False
@@ -784,13 +790,16 @@ class Engine:
                     unres.append(Unresolved(why, f.src, f.category, f.node))
                 else:
                     ok.append(f)
-            text = self.render(it.root, it.lb, it.end, ok, repl)
+            edits = self.edits(it.root, it.lb, it.end, ok, repl)
+            text = _apply(it.root.text[it.lb:it.end], edits)
             if fmt != "text" and ok:
                 try:
                     if _structure(text, fmt, cfg) != _structure(it.root.text[it.lb:it.end], fmt, cfg):
                         raise ValueError
                 except (ValueError, yaml.YAMLError):
                     unres.append(Unresolved("output failed structural validation", (it.lb, it.end)))
+            if on_chunk:
+                on_chunk(it, ok, unres, edits)
             for f in ok:
                 nf += 1
                 records.append({"type": "finding", **self.finding_dict(f, it)})

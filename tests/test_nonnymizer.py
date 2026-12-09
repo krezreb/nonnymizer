@@ -517,6 +517,21 @@ def test_conformance_fixtures():
         assert out == fx["masked"], (f.name, out)
 
 
+def test_web_explore_segments():
+    """The web UI backend splits each conformance input into segments whose cleartext sides join up to the input
+    and masked sides to the masked output, with every finding in one segment."""
+    sys.path.insert(0, str(ROOT / "web"))
+    from server import explore
+    for f in sorted((ROOT / "conformance").rglob("*.json")):
+        fx = json.loads(f.read_text())
+        r = explore({"text": fx["input"], "format": fx["format"], "sql_dialect": fx.get("sql_dialect"),
+                     "credentials": fx.get("credentials", False), "replace": "placeholder"})
+        marks = [s for s in r["segments"] if not isinstance(s, str)]
+        assert "".join(s if isinstance(s, str) else s["clear"] for s in r["segments"]) == fx["input"], f.name
+        assert "".join(s if isinstance(s, str) else s["masked"] for s in r["segments"]) == fx["masked"], f.name
+        assert sorted(i for s in marks for i in s["ids"]) == list(range(len(r["findings"]))), f.name
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

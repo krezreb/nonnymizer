@@ -5,3 +5,5 @@ rust/target/
 build/
 bench/names/.cache/
 .claude/
+web/node_modules/
+web/dist/
