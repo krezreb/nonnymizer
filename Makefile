@@ -1,4 +1,4 @@
-.PHONY: install_python install_python_ner install_rust uninstall
+.PHONY: install_python install_python_ner install_rust uninstall up
 
 # Installs the `nonny` command (Python) with pipx; --force reinstalls over an existing install.
 install_python:
@@ -22,3 +22,8 @@ install_rust:
 uninstall:
 	-pipx uninstall nonnymizer
 	-cargo uninstall nonnymizer
+
+# Builds and starts the explorer web UI (compose.yaml) on http://127.0.0.1:8765; Ctrl+C stops it.
+# More spaCy models: make up NER_MODELS="en_core_web_md en_core_web_trf".
+up:
+	docker compose up --build

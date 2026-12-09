@@ -378,12 +378,12 @@ findings = list(engine.detect(io.BytesIO(b"mail bob@example.org"), "text"))
 
 `web/` is an exploratory web UI, after regex101: paste text, pick the format and options, and see every finding highlighted, with the pattern or model that found it. A switch flips the text between cleartext and masked; in the masked view, paste anywhere to replace the text. It runs the Python engine with `--partial`, so a finding that cannot be replaced is shown with the reason instead of stopping the output.
 
-Start it with Docker Compose from the repository root, then open http://127.0.0.1:8765:
+Start it with `make up` (`docker compose up --build`) from the repository root, then open http://127.0.0.1:8765; Ctrl+C stops it:
 
 ```bash
-docker compose up --build                                                 # with en_core_web_md for person names
-NER_MODELS="en_core_web_md en_core_web_trf" docker compose up --build     # more models to pick from; trf adds CPU torch (much bigger image)
-NONNY_HASH_KEY=$(openssl rand -hex 16) docker compose up --build          # hash tokens that stay the same across restarts
+make up                                                   # with en_core_web_md for person names
+make up NER_MODELS="en_core_web_md en_core_web_trf"       # more models to pick from; trf adds CPU torch (much bigger image)
+NONNY_HASH_KEY=$(openssl rand -hex 16) make up            # hash tokens that stay the same across restarts
 ```
 
 The image holds the UI, the Python engine, spaCy, and the `NER_MODELS`. The port is published on localhost only, and the server answers only requests addressed to localhost, because its responses hold the input in the clear. Person names are found with the first model by default; the case setting defaults to what scored best in `bench/names` (lower case for `en_core_web_md`, title case for `en_core_web_trf`) and to the text as written for other models. No S1 model.
@@ -415,8 +415,8 @@ python3 -m venv .venv
 | - | - |
 | `SPECS.md` | Design specification. |
 | `docs/` | Animated overviews (SVG). |
-| `Makefile` | `install_python`, `install_rust`, and `uninstall` targets. |
-| `compose.yaml` | Docker Compose for the web UI (`docker compose up --build`). |
+| `Makefile` | `install_python`, `install_rust`, `uninstall`, and `up` (the web UI) targets. |
+| `compose.yaml` | Docker Compose for the web UI (`make up`). |
 | `nonnymizer/` | Python package: `engine.py` (chunking, scanning, masking), `layers.py` (codecs), `catalog.py`, `s1.py`, `train.py`, `cli.py`. |
 | `nonnymizer/patterns.json`, `catalog.schema.json`, `codecs.json` | Shared data, embedded in the Rust build too. |
 | `rust/` | Rust implementation. |
