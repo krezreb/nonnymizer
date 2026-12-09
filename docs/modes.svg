@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 630" width="900" height="630" role="img" aria-labelledby="t d">
+<title id="t">nonny operating modes: mask and reverse</title>
+<desc id="d">Mask, the regular mode, reads a ticket with an email and an IP address and writes it back with replacements: synthetic values (user1@example.com, 198.0.0.1), placeholders (__EMAIL_ADDRESS__) or hash tokens (__EMAIL_ADDRESS_5aklfy__). Reverse sits between you and a command you do not trust with PII: it masks your text with hash tokens and keeps a keymap, runs the command, which sees only tokens, then unmasks the command's reply from the keymap so you read it with the original values.</desc>
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:13px;fill:#e6edf3}
+.sans{font-family:system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif}
+.h{font-size:18px;font-weight:600}
+.h2{font-size:15px;font-weight:600}
+.sub{font-size:13px;fill:#8b949e}
+.small{font-size:11px;fill:#8b949e}
+.msg{font-size:11px}
+.cap{font-size:14px}
+.pii{fill:#e3b341}.tok{fill:#bc8cff}.ok{fill:#3fb950}.blue{fill:#58a6ff}
+.m{animation:12s linear infinite cyc}
+.s1{animation-delay:-12s}.s2{animation-delay:-8s}.s3{animation-delay:-4s}
+@keyframes cyc{0%{opacity:0}1.5%,31.8%{opacity:1}33.3%,100%{opacity:0}}
+.r{animation:24s linear infinite}
+.d1{animation-name:d1}.d3{animation-name:d3}.d4{animation-name:d4}.d6{animation-name:d6}
+.a1{animation-name:a1}.a2{animation-name:a2}.a3{animation-name:a3}.a4{animation-name:a4}.a6{animation-name:a6}
+.u5{animation-name:u5}.a5{animation-name:a5}.w5{animation-name:w5}
+.c{animation-name:cap}
+.c1{animation-delay:-24s}.c2{animation-delay:-20s}.c3{animation-delay:-16s}.c4{animation-delay:-12s}.c5{animation-delay:-8s}.c6{animation-delay:-4s}
+@keyframes d1{0%{stroke-dashoffset:1}4%,96%{stroke-dashoffset:0}99%,100%{stroke-dashoffset:1}}
+@keyframes d3{0%,33.3%{stroke-dashoffset:1}37.3%,96%{stroke-dashoffset:0}99%,100%{stroke-dashoffset:1}}
+@keyframes d4{0%,50%{stroke-dashoffset:1}54%,96%{stroke-dashoffset:0}99%,100%{stroke-dashoffset:1}}
+@keyframes d6{0%,83.3%{stroke-dashoffset:1}87.3%,96%{stroke-dashoffset:0}99%,100%{stroke-dashoffset:1}}
+@keyframes a1{0%,2.5%{opacity:0}4%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes a2{0%,16.7%{opacity:0}18.2%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes a3{0%,35.8%{opacity:0}37.3%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes a4{0%,52.5%{opacity:0}54%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes u5{0%,66.7%{opacity:1}68.2%,96%{opacity:0}99%,100%{opacity:1}}
+@keyframes a5{0%,66.7%{opacity:0}68.2%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes w5{0%,66.7%{opacity:0}68.2%,83.3%{opacity:1}84.8%,100%{opacity:0}}
+@keyframes a6{0%,85.8%{opacity:0}87.3%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes cap{0%{opacity:0}1%,15.7%{opacity:1}16.7%,100%{opacity:0}}
+/* Without motion: mask shows synthetic output, reverse shows the whole exchange. */
+.m,.u5,.w5,.c{opacity:0}
+.m.s1,.c.c6{opacity:1}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect x="0.5" y="0.5" width="899" height="629" rx="14" fill="#0d1117" stroke="#30363d"/>
+<text class="sans h" x="28" y="38">Operating modes: mask and reverse</text>
+<text class="sans sub" x="872" y="38" text-anchor="end">detect reports, unmask restores, train grows the catalog</text>
+
+<!-- mask -->
+<rect x="20" y="54" width="860" height="142" rx="10" fill="#161b22" stroke="#30363d"/>
+<text class="sans h2 blue" x="40" y="80">mask</text>
+<text class="sans small" x="94" y="80">the regular mode</text>
+<text class="small" x="40" y="112">in</text>
+<text x="80" y="112">Ticket from <tspan class="pii">alice@example.com</tspan> (IP <tspan class="pii">198.51.100.7</tspan>)</text>
+<path d="M48 120 V160" stroke="#30363d" stroke-width="2"/><path d="M43 156 L48 164 L53 156Z" fill="#30363d"/>
+<text x="80" y="142" style="fill:#8b949e">nonny mask --replace</text>
+<text class="m s1 blue" x="252" y="142">synthetic</text>
+<text class="m s2 blue" x="252" y="142">placeholder</text>
+<text class="m s3 blue" x="252" y="142">hash</text>
+<text class="small" x="40" y="172">out</text>
+<text class="m s1" x="80" y="172">Ticket from <tspan class="ok">user1@example.com</tspan> (IP <tspan class="ok">198.0.0.1</tspan>)</text>
+<text class="m s2" x="80" y="172">Ticket from <tspan class="ok">__EMAIL_ADDRESS__</tspan> (IP <tspan class="ok">__IP4_ADDRESS__</tspan>)</text>
+<text class="m s3" x="80" y="172">Ticket from <tspan class="ok">__EMAIL_ADDRESS_5aklfy__</tspan> (IP <tspan class="ok">__IP4_ADDRESS_0hab7m__</tspan>)</text>
+<text class="sans small" x="640" y="106">· one pass, on your machine</text>
+<text class="sans small" x="640" y="126">· no model, no network</text>
+<text class="sans small" x="640" y="146">· same value, same replacement</text>
+<text class="sans small" x="640" y="166">· exit 2 if a finding can't be replaced</text>
+
+<!-- reverse -->
+<rect x="20" y="208" width="860" height="340" rx="10" fill="#161b22" stroke="#30363d"/>
+<text class="sans h2 tok" x="40" y="234">reverse</text>
+<text class="sans small" x="114" y="234">for a command or service you do not trust with PII</text>
+<g stroke="#30363d" stroke-dasharray="3 4"><path d="M110 274 V540"/><path d="M450 274 V540"/><path d="M760 274 V540"/></g>
+<path d="M620 246 V540" stroke="#f85149" stroke-opacity=".6" stroke-dasharray="6 5"/>
+<text class="sans small" x="612" y="290" text-anchor="end">trusted</text>
+<text class="sans small" x="628" y="290">untrusted</text>
+<rect x="50" y="250" width="120" height="24" rx="6" fill="#0d1117" stroke="#3fb950"/>
+<text class="sans" x="110" y="267" text-anchor="middle">you</text>
+<rect x="375" y="250" width="150" height="24" rx="6" fill="#0d1117" stroke="#58a6ff"/>
+<text x="450" y="267" text-anchor="middle">nonny reverse</text>
+<rect x="670" y="250" width="180" height="24" rx="6" fill="#0d1117" stroke="#f85149"/>
+<text x="760" y="267" text-anchor="middle">-- llm -m claude …</text>
+
+<g fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="1">
+<path class="r d1" d="M110 322 H444" pathLength="1"/>
+<path class="r d3" d="M450 432 H754" pathLength="1"/>
+<path class="r d4" d="M760 482 H456" pathLength="1"/>
+<path class="r d6" d="M450 532 H116" pathLength="1"/>
+</g>
+<g fill="#8b949e">
+<path class="r a1" d="M442 317 L450 322 L442 327Z"/>
+<path class="r a3" d="M752 427 L760 432 L752 437Z"/>
+<path class="r a4" d="M458 477 L450 482 L458 487Z"/>
+<path class="r a6" d="M118 527 L110 532 L118 537Z"/>
+</g>
+<text class="msg r a1" x="122" y="314">Ticket from <tspan class="pii">alice@example.com</tspan> (IP <tspan class="pii">198.51.100.7</tspan>)</text>
+
+<g class="r a2">
+<rect x="298" y="336" width="314" height="62" rx="6" fill="#0d1117" stroke="#30363d"/>
+<rect class="r w5" x="298" y="336" width="314" height="62" rx="6" fill="#3fb950" fill-opacity=".08" stroke="#3fb950"/>
+<text class="small r u5" x="310" y="352">mask --replace hash · keymap</text>
+<text class="small r a5" x="310" y="352" style="fill:#3fb950">unmask: tokens back to values</text>
+<text class="msg" x="310" y="370"><tspan class="tok">__EMAIL_ADDRESS_5aklfy__</tspan><tspan x="474">↔</tspan><tspan class="pii" x="488">alice@example.com</tspan></text>
+<text class="msg" x="310" y="388"><tspan class="tok">__IP4_ADDRESS_0hab7m__</tspan><tspan x="474">↔</tspan><tspan class="pii" x="488">198.51.100.7</tspan></text>
+</g>
+
+<g class="r a3">
+<text class="msg" x="462" y="410">Ticket from <tspan class="tok">__EMAIL_ADDRESS_5aklfy__</tspan></text>
+<text class="msg" x="462" y="424">(IP <tspan class="tok">__IP4_ADDRESS_0hab7m__</tspan>)</text>
+</g>
+<g class="r a4">
+<text class="msg" x="462" y="460">Reply to <tspan class="tok">__EMAIL_ADDRESS_5aklfy__</tspan>:</text>
+<text class="msg" x="462" y="474">unblocked <tspan class="tok">__IP4_ADDRESS_0hab7m__</tspan></text>
+</g>
+<g class="r a6">
+<text class="msg" x="122" y="510">Reply to <tspan class="ok">alice@example.com</tspan>:</text>
+<text class="msg" x="122" y="524">unblocked <tspan class="ok">198.51.100.7</tspan></text>
+</g>
+
+<!-- captions -->
+<rect x="20" y="558" width="860" height="60" rx="10" fill="#161b22" stroke="#30363d"/>
+<text class="sans cap r c c1" x="40" y="593">Your text goes to <tspan font-family="monospace">nonny reverse</tspan> on stdin or from a file.</text>
+<text class="sans cap r c c2" x="40" y="593">It masks with hash tokens. The keymap stays in memory, or in <tspan font-family="monospace">--keymap FILE</tspan> (mode 0600).</text>
+<text class="sans cap r c c3" x="40" y="593">Only if masking is complete does the command run. It, and its service, see only tokens.</text>
+<text class="sans cap r c c4" x="40" y="593">The command's reply uses the same tokens.</text>
+<text class="sans cap r c c5" x="40" y="593">nonny unmasks the command's stdout from the keymap, re-escaping JSON where needed.</text>
+<text class="sans cap r c c6" x="40" y="593">You read the reply in the clear. The exit code is the command's own.</text>
+<g fill="#30363d"><circle cx="804" cy="606" r="3"/><circle cx="816" cy="606" r="3"/><circle cx="828" cy="606" r="3"/><circle cx="840" cy="606" r="3"/><circle cx="852" cy="606" r="3"/><circle cx="864" cy="606" r="3"/></g>
+<g fill="#bc8cff"><circle class="r c c1" cx="804" cy="606" r="3"/><circle class="r c c2" cx="816" cy="606" r="3"/><circle class="r c c3" cx="828" cy="606" r="3"/><circle class="r c c4" cx="840" cy="606" r="3"/><circle class="r c c5" cx="852" cy="606" r="3"/><circle class="r c c6" cx="864" cy="606" r="3"/></g>
+</svg>

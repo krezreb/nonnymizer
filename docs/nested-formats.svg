@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" role="img" aria-labelledby="t d">
+<title id="t">How nonny traverses formats nested in a file</title>
+<desc id="d">A YAML file holds a Base64 block. nonny parses the YAML (level 0), takes the string scalar (level 1), decodes the Base64 (level 2), finds JSON inside and takes each string literal (level 3). Patterns find an email address and an IP address at level 3. Mask replaces them there, then re-encodes JSON, Base64 and YAML back out, so the output is valid YAML with a new Base64 block.</desc>
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:14px;fill:#e6edf3}
+.sans{font-family:system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif}
+.h{font-size:18px;font-weight:600}
+.sub{font-size:13px;fill:#8b949e}
+.small{font-size:11px;fill:#8b949e}
+.codec{font-size:13px}
+.badge{font-size:12px;font-weight:700}
+.cap{font-size:14px}
+.pii{fill:#f778ba}
+.new{fill:#3fb950}
+.a2,.a3,.a4,.w5,.a6,.u6,.a7,.u7,.a7b,.u7b,.a7c,.u7c,.c{animation:24s linear infinite}
+.a2{animation-name:a2}.a3{animation-name:a3}.a4{animation-name:a4}.w5{animation-name:w5}
+.a6{animation-name:a6}.u6{animation-name:u6}
+.a7{animation-name:a7}.u7{animation-name:u7}.a7b{animation-name:a7b}.u7b{animation-name:u7b}.a7c{animation-name:a7c}.u7c{animation-name:u7c}
+.c{animation-name:cap}
+.c1{animation-delay:-24s}.c2{animation-delay:-21s}.c3{animation-delay:-18s}.c4{animation-delay:-15s}
+.c5{animation-delay:-12s}.c6{animation-delay:-9s}.c7{animation-delay:-6s}.c8{animation-delay:-3s}
+@keyframes a2{0%,12.5%{opacity:0}14%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes a3{0%,25%{opacity:0}26.5%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes a4{0%,37.5%{opacity:0}39%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes w5{0%,50%{opacity:0}51.5%,62.5%{opacity:1}64%,100%{opacity:0}}
+@keyframes a6{0%,62.5%{opacity:0}64%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes u6{0%,62.5%{opacity:1}64%,96%{opacity:0}99%,100%{opacity:1}}
+@keyframes a7{0%,75%{opacity:0}76.5%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes u7{0%,75%{opacity:1}76.5%,96%{opacity:0}99%,100%{opacity:1}}
+@keyframes a7b{0%,78.5%{opacity:0}80%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes u7b{0%,78.5%{opacity:1}80%,96%{opacity:0}99%,100%{opacity:1}}
+@keyframes a7c{0%,82%{opacity:0}83.5%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes u7c{0%,82%{opacity:1}83.5%,96%{opacity:0}99%,100%{opacity:1}}
+@keyframes cap{0%{opacity:0}1%,11.5%{opacity:1}12.5%,100%{opacity:0}}
+/* Without motion: the last frame (masked tree, last caption). */
+.w5,.u6,.u7,.u7b,.u7c,.c{opacity:0}
+.c.c8{opacity:1}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect x="0.5" y="0.5" width="899" height="439" rx="14" fill="#0d1117" stroke="#30363d"/>
+<text class="sans h" x="28" y="38">Traversing nested formats</text>
+<text class="sans sub" x="872" y="38" text-anchor="end">nonny mask config.yaml --format yaml</text>
+
+<!-- spine -->
+<line x1="45" y1="92" x2="45" y2="168" stroke="#30363d" stroke-width="2" class="a2"/>
+<line x1="45" y1="192" x2="45" y2="228" stroke="#30363d" stroke-width="2" class="a3"/>
+<line x1="45" y1="252" x2="45" y2="288" stroke="#30363d" stroke-width="2" class="a4"/>
+
+<!-- level 0: yaml -->
+<rect x="28" y="70" width="34" height="20" rx="10" fill="#8b949e" fill-opacity=".18" stroke="#8b949e"/>
+<text class="badge" x="45" y="84" text-anchor="middle" fill="#8b949e" style="fill:#8b949e">L0</text>
+<text class="codec" x="72" y="84">yaml</text>
+<text x="210" y="84">data:</text>
+<text x="227" y="104">config: |</text>
+<text x="243.6" y="124" textLength="571.2" lengthAdjust="spacingAndGlyphs" class="u7c">eyJjb250YWN0IjogImJvYkBleGFtcGxlLm9yZyIsICJpcCI6ICIyMDMuMC4xMTMuOSJ9</text>
+<text x="243.6" y="124" textLength="571.2" lengthAdjust="spacingAndGlyphs" class="new a7c">eyJjb250YWN0IjogInVzZXIxQGV4YW1wbGUuY29tIiwgImlwIjogIjIwMy4wLjAuMSJ9</text>
+<rect x="239" y="109" width="580" height="21" rx="4" fill="none" stroke="#58a6ff" class="a2"/>
+
+<!-- level 1: yaml scalar -->
+<g class="a2">
+<rect x="28" y="170" width="34" height="20" rx="10" fill="#58a6ff" fill-opacity=".18" stroke="#58a6ff"/>
+<text class="badge" x="45" y="184" text-anchor="middle" style="fill:#58a6ff">L1</text>
+<text class="codec" x="72" y="184">yaml_scalar</text>
+<text class="small" x="72" y="200">/data/config</text>
+</g>
+<g class="a2"><text x="210" y="184" textLength="571.2" lengthAdjust="spacingAndGlyphs" class="u7b">eyJjb250YWN0IjogImJvYkBleGFtcGxlLm9yZyIsICJpcCI6ICIyMDMuMC4xMTMuOSJ9</text></g>
+<text x="210" y="184" textLength="571.2" lengthAdjust="spacingAndGlyphs" class="new a7b">eyJjb250YWN0IjogInVzZXIxQGV4YW1wbGUuY29tIiwgImlwIjogIjIwMy4wLjAuMSJ9</text>
+<rect x="205.5" y="169" width="580" height="21" rx="4" fill="none" stroke="#bc8cff" class="a3"/>
+
+<!-- level 2: base64 -->
+<g class="a3">
+<rect x="28" y="230" width="34" height="20" rx="10" fill="#bc8cff" fill-opacity=".18" stroke="#bc8cff"/>
+<text class="badge" x="45" y="244" text-anchor="middle" style="fill:#bc8cff">L2</text>
+<text class="codec" x="72" y="244">base64</text>
+<text class="small" x="72" y="260">round-trips: yes</text>
+</g>
+<g class="a3"><text x="210" y="244" textLength="428.4" lengthAdjust="spacingAndGlyphs" class="u7">{"contact": "bob@example.org", "ip": "203.0.113.9"}</text></g>
+<text x="210" y="244" textLength="428.4" lengthAdjust="spacingAndGlyphs" class="a7">{"contact": "<tspan class="new">user1@example.com</tspan>", "ip": "<tspan class="new">203.0.0.1</tspan>"}</text>
+<g class="a4"><g class="u7" fill="none" stroke="#f0883e">
+<rect x="315.5" y="229" width="133" height="21" rx="4"/>
+<rect x="525.5" y="229" width="100" height="21" rx="4"/>
+</g></g>
+<g class="a7" fill="none" stroke="#f0883e">
+<rect x="315.5" y="229" width="150" height="21" rx="4"/>
+<rect x="542" y="229" width="83" height="21" rx="4"/>
+</g>
+
+<!-- level 3: json strings -->
+<g class="a4">
+<rect x="28" y="290" width="34" height="20" rx="10" fill="#f0883e" fill-opacity=".18" stroke="#f0883e"/>
+<text class="badge" x="45" y="304" text-anchor="middle" style="fill:#f0883e">L3</text>
+<text class="codec" x="72" y="304">json_string</text>
+<text class="small" x="210" y="322">/contact</text>
+<text class="small" x="470" y="322">/ip</text>
+</g>
+<g class="w5">
+<rect x="206" y="289" width="134" height="21" rx="4" fill="#f778ba" fill-opacity=".2"/>
+<rect x="466" y="289" width="100" height="21" rx="4" fill="#f778ba" fill-opacity=".2"/>
+<text class="small" x="350" y="304" style="fill:#f778ba">email.basic</text>
+<text class="small" x="576" y="304" style="fill:#f778ba">ip.v4</text>
+</g>
+<g class="a4"><g class="u6">
+<text x="210" y="304" textLength="126" lengthAdjust="spacingAndGlyphs">bob@example.org</text>
+<text x="470" y="304" textLength="92.4" lengthAdjust="spacingAndGlyphs">203.0.113.9</text>
+</g></g>
+<g class="a6">
+<text x="210" y="304" class="new" textLength="142.8" lengthAdjust="spacingAndGlyphs">user1@example.com</text>
+<text x="470" y="304" class="new" textLength="75.6" lengthAdjust="spacingAndGlyphs">203.0.0.1</text>
+</g>
+
+<!-- captions -->
+<rect x="20" y="350" width="860" height="70" rx="10" fill="#161b22" stroke="#30363d"/>
+<g class="sans cap">
+<text class="sans cap c c1" x="40" y="391">Level 0: the input, parsed by its top-level format (<tspan font-family="monospace">--format yaml</tspan>).</text>
+<text class="sans cap c c2" x="40" y="391">Level 1: the YAML parser yields each string scalar as its own node.</text>
+<text class="sans cap c c3" x="40" y="391">Level 2: a detector finds a Base64 block and decodes it. It must round-trip byte for byte.</text>
+<text class="sans cap c c4" x="40" y="391">Level 3: the decoded text is JSON, and each string literal becomes a node (up to <tspan font-family="monospace">--max-depth</tspan> 4).</text>
+<text class="sans cap c c5" x="40" y="391">Every catalog pattern runs on the text of every node, at every level.</text>
+<text class="sans cap c c6" x="40" y="391">Mask replaces each value in its innermost node; a value always gets the same replacement.</text>
+<text class="sans cap c c7" x="40" y="391">Every edited layer is re-encoded outward: JSON escaping, then Base64, then YAML.</text>
+<text class="sans cap c c8" x="40" y="391">The output is YAML again. Nodes without an edit keep their original bytes.</text>
+</g>
+<g fill="#30363d"><circle cx="780" cy="410" r="3"/><circle cx="792" cy="410" r="3"/><circle cx="804" cy="410" r="3"/><circle cx="816" cy="410" r="3"/><circle cx="828" cy="410" r="3"/><circle cx="840" cy="410" r="3"/><circle cx="852" cy="410" r="3"/><circle cx="864" cy="410" r="3"/></g>
+<g fill="#58a6ff"><circle class="c c1" cx="780" cy="410" r="3"/><circle class="c c2" cx="792" cy="410" r="3"/><circle class="c c3" cx="804" cy="410" r="3"/><circle class="c c4" cx="816" cy="410" r="3"/><circle class="c c5" cx="828" cy="410" r="3"/><circle class="c c6" cx="840" cy="410" r="3"/><circle class="c c7" cx="852" cy="410" r="3"/><circle class="c c8" cx="864" cy="410" r="3"/></g>
+</svg>

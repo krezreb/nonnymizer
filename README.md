@@ -17,7 +17,7 @@ There are five modes:
 | `reverse` | Masks the input with hash tokens, pipes it to a command (an LLM client, say), and unmasks the command's output. | None | Only what the command does |
 | `train` | Runs test data through an S1 model and an LLM to find PII the catalog misses, and writes an amended catalog. | S1 and LLM | To the configured backends |
 
-Detection is driven by a **pattern catalog**: a JSON file of regular expressions, validators, examples, and an allowlist. The S1 model and LLM are used only to grow that catalog. See [SPECS.md](SPECS.md) for the full design.
+Detection is driven by a **pattern catalog**: a JSON file of regular expressions, validators, examples, and an allowlist. The S1 model and LLM are used only to grow that catalog. See [SPECS.md](SPECS.md) for the full design, and [docs/](docs/README.md) for animated overviews of nested formats, patterns, NER routing, and the mask and reverse modes.
 
 There are two implementations that produce identical results:
 
@@ -398,6 +398,7 @@ python3 -m venv .venv
 | Path | Contents |
 | - | - |
 | `SPECS.md` | Design specification. |
+| `docs/` | Animated overviews (SVG). |
 | `Makefile` | `install_python`, `install_rust`, and `uninstall` targets. |
 | `nonnymizer/` | Python package: `engine.py` (chunking, scanning, masking), `layers.py` (codecs), `catalog.py`, `s1.py`, `train.py`, `cli.py`. |
 | `nonnymizer/patterns.json`, `catalog.schema.json`, `codecs.json` | Shared data, embedded in the Rust build too. |

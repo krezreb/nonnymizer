@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 516" width="900" height="516" role="img" aria-labelledby="t d">
+<title id="t">How nonny routes other PII to a NER model</title>
+<desc id="d">Both routes read decoded text. Catalog patterns find the first name Léa in a named field and the email address alice@example.com. A local spaCy NER model tags PERSON entities: Léa, brent lovelace, and Alice alice@example.com. When the results merge, catalog matches own their text: the NER span Léa is dropped and Alice alice@example.com is trimmed to Alice. The findings are first_name Léa, email alice@example.com, and two person_name findings from ner. Mask then replaces all four.</desc>
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:14px;fill:#e6edf3}
+.sans{font-family:system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif}
+.h{font-size:18px;font-weight:600}
+.h2{font-size:15px;font-weight:600}
+.sub{font-size:13px;fill:#8b949e}
+.small{font-size:11px;fill:#8b949e}
+.chip{font-size:13px}
+.cap{font-size:14px}
+.ok{fill:#3fb950}.no{fill:#f85149}.pat{fill:#e3b341}.ner{fill:#bc8cff}
+.x{animation:24s linear infinite}
+.litP{animation-name:litP}.litN{animation-name:litN}.litM{animation-name:litM}
+.aP{animation-name:aP}.hP{animation-name:hP}.aN{animation-name:aN}.hN{animation-name:hN}.hN1{animation-name:hN1}.aM{animation-name:aM}.hM{animation-name:hM}
+.inp{animation-name:inp}.out{animation-name:out}
+.c{animation-name:cap}
+.c1{animation-delay:-24s}.c2{animation-delay:-20s}.c3{animation-delay:-16s}.c4{animation-delay:-12s}.c5{animation-delay:-8s}.c6{animation-delay:-4s}
+@keyframes litP{0%,16.7%{opacity:0}18%,33.3%{opacity:1}34.6%,100%{opacity:0}}
+@keyframes litN{0%,33.3%{opacity:0}34.6%,50%{opacity:1}51.3%,100%{opacity:0}}
+@keyframes litM{0%,50%{opacity:0}51.3%,66.7%{opacity:1}68%,100%{opacity:0}}
+@keyframes aP{0%,16.7%{opacity:0}18%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes hP{0%,16.7%{opacity:0}18%,83.3%{opacity:1}84.6%,100%{opacity:0}}
+@keyframes aN{0%,33.3%{opacity:0}34.6%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes hN{0%,33.3%{opacity:0}34.6%,83.3%{opacity:1}84.6%,100%{opacity:0}}
+@keyframes hN1{0%,33.3%{opacity:0}34.6%,50%{opacity:1}51.3%,100%{opacity:0}}
+@keyframes aM{0%,50%{opacity:0}51.3%,96%{opacity:1}99%,100%{opacity:0}}
+@keyframes hM{0%,50%{opacity:0}51.3%,83.3%{opacity:1}84.6%,100%{opacity:0}}
+@keyframes inp{0%,83.3%{opacity:1}84.6%,97.5%{opacity:0}99%,100%{opacity:1}}
+@keyframes out{0%,83.3%{opacity:0}84.6%,97.5%{opacity:1}99%,100%{opacity:0}}
+@keyframes cap{0%{opacity:0}1%,15.7%{opacity:1}16.7%,100%{opacity:0}}
+/* Without motion: frame 5 (both routes merged into findings). */
+.litP,.litN,.litM,.hN1,.out,.c{opacity:0}
+.c.c5{opacity:1}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect x="0.5" y="0.5" width="899" height="515" rx="14" fill="#0d1117" stroke="#30363d"/>
+<text class="sans h" x="28" y="38">Routing other PII to NER</text>
+<text class="sans sub" x="872" y="38" text-anchor="end">nonny mask --ner en_core_web_md</text>
+
+<!-- decoded input -->
+<rect x="20" y="54" width="860" height="66" rx="10" fill="#161b22" stroke="#30363d"/>
+<text class="small" x="40" y="74">decoded text of one node (escapes, Base64, URL encoding already undone)</text>
+<g class="x hP" fill="none" stroke="#e3b341" stroke-width="1.5">
+<rect x="170.4" y="85" width="33.2" height="22" rx="4"/>
+<rect x="498" y="85" width="150.8" height="22" rx="4"/>
+</g>
+<g stroke="#bc8cff" stroke-width="3" stroke-linecap="round">
+<line class="x hN1" x1="174.4" y1="111" x2="199.6" y2="111"/>
+<line class="x hN" x1="300.4" y1="111" x2="418" y2="111"/>
+<line class="x hN1" x1="451.6" y1="111" x2="644.8" y2="111"/>
+<line class="x hM" x1="451.6" y1="111" x2="493.6" y2="111"/>
+</g>
+<text class="x inp" x="40" y="101" textLength="621.6" lengthAdjust="spacingAndGlyphs">{"first_name": "Léa", "note": "brent lovelace cc Alice alice@example.com"}</text>
+<text class="x out" x="40" y="101">{"first_name": "<tspan class="ok">__FIRST_NAME__</tspan>", "note": "<tspan class="ok">__FULL_NAME__</tspan> cc <tspan class="ok">__FULL_NAME__</tspan> <tspan class="ok">__EMAIL_ADDRESS__</tspan>"}</text>
+
+<!-- arrows down to routes -->
+<g stroke="#30363d" stroke-width="2" fill="#30363d">
+<line x1="232" y1="120" x2="232" y2="140"/><path d="M226 138 L232 146 L238 138Z"/>
+<line x1="668" y1="120" x2="668" y2="140"/><path d="M662 138 L668 146 L674 138Z"/>
+</g>
+<g class="x litP" stroke="#e3b341" stroke-width="2" fill="#e3b341"><line x1="232" y1="120" x2="232" y2="140"/><path d="M226 138 L232 146 L238 138Z"/></g>
+<g class="x litN" stroke="#bc8cff" stroke-width="2" fill="#bc8cff"><line x1="668" y1="120" x2="668" y2="140"/><path d="M662 138 L668 146 L674 138Z"/></g>
+
+<!-- route: catalog patterns -->
+<rect x="20" y="148" width="425" height="144" rx="10" fill="#161b22" stroke="#30363d"/>
+<rect class="x litP" x="20" y="148" width="425" height="144" rx="10" fill="none" stroke="#e3b341" stroke-width="1.5"/>
+<text class="sans h2 pat" x="40" y="174">Catalog patterns</text>
+<text class="sans small" x="40" y="192">email, IP, phone, card, IBAN, SSN, and values in named fields</text>
+<g class="x aP">
+<text class="chip" x="40" y="224"><tspan class="pat">first_name</tspan><tspan x="140">Léa</tspan></text><text class="small" x="300" y="224">first_name.field</text>
+<text class="chip" x="40" y="252"><tspan class="pat">email</tspan><tspan x="140">alice@example.com</tspan></text><text class="small" x="300" y="252">email.basic</text>
+</g>
+
+<!-- route: NER -->
+<rect x="455" y="148" width="425" height="144" rx="10" fill="#161b22" stroke="#30363d"/>
+<rect class="x litN" x="455" y="148" width="425" height="144" rx="10" fill="none" stroke="#bc8cff" stroke-width="1.5"/>
+<text class="sans h2 ner" x="475" y="174">NER model</text>
+<text class="sans small" x="475" y="192">local spaCy model, PERSON entities, every node except mapping keys</text>
+<g class="x aN">
+<text class="chip" x="475" y="224"><tspan class="ner">PERSON</tspan><tspan x="540">Léa</tspan></text>
+<text class="chip" x="475" y="252"><tspan class="ner">PERSON</tspan><tspan x="540">brent lovelace</tspan></text>
+</g>
+<text class="chip x hN1" x="475" y="280"><tspan class="ner">PERSON</tspan><tspan x="540">Alice alice@example.com</tspan></text>
+<g class="x aM">
+<text class="chip" x="475" y="280"><tspan class="ner">PERSON</tspan><tspan x="540">Alice</tspan></text>
+<line x1="538" y1="219.5" x2="566" y2="219.5" stroke="#f85149" stroke-width="2"/>
+<text class="small no" x="580" y="224">dropped: the catalog owns it</text>
+<text class="small ok" x="590" y="280">trimmed: the email is the catalog's</text>
+</g>
+
+<!-- merge -->
+<g stroke="#30363d" stroke-width="2" fill="none"><path d="M232 292 V304 H440 V312"/><path d="M668 292 V304 H460 V312"/></g>
+<g class="x litM" stroke="#3fb950" stroke-width="2" fill="none"><path d="M232 292 V304 H440 V312"/><path d="M668 292 V304 H460 V312"/></g>
+<rect x="20" y="314" width="860" height="110" rx="10" fill="#161b22" stroke="#30363d"/>
+<rect class="x litM" x="20" y="314" width="860" height="110" rx="10" fill="none" stroke="#3fb950" stroke-width="1.5"/>
+<text class="sans h2" x="40" y="338">Findings</text>
+<text class="sans small" x="860" y="338" text-anchor="end">allowlist applies to both routes · NER output never stops mask</text>
+<g class="x aM" style="font-size:13px">
+<text class="chip" x="40" y="360"><tspan class="pat">first_name</tspan><tspan x="160">Léa</tspan></text><text class="small" x="360" y="360">first_name.field</text>
+<text class="chip" x="40" y="378"><tspan class="pat">email</tspan><tspan x="160">alice@example.com</tspan></text><text class="small" x="360" y="378">email.basic</text>
+<text class="chip" x="40" y="396"><tspan class="ner">person_name</tspan><tspan x="160">brent lovelace</tspan></text><text class="small" x="360" y="396">ner</text>
+<text class="chip" x="40" y="414"><tspan class="ner">person_name</tspan><tspan x="160">Alice</tspan></text><text class="small" x="360" y="414">ner</text>
+</g>
+
+<!-- captions -->
+<rect x="20" y="436" width="860" height="66" rx="10" fill="#161b22" stroke="#30363d"/>
+<text class="sans cap x c c1" x="40" y="474">Both routes read decoded text: the encoding tree has already undone every escape and encoding.</text>
+<text class="sans cap x c c2" x="40" y="474">Catalog patterns take structured PII, and names or addresses in a named, quoted field.</text>
+<text class="sans cap x c c3" x="40" y="474">A bare name has no pattern. <tspan font-family="monospace">--ner</tspan> runs a local model on it (spans shown are illustrative).</text>
+<text class="sans cap x c c4" x="40" y="474">Catalog matches win: an overlapping NER span keeps only its part outside, trimmed.</text>
+<text class="sans cap x c c5" x="40" y="474">NER spans that cut through an escape or Base64 are dropped, not unresolved.</text>
+<text class="sans cap x c c6" x="40" y="474"><tspan font-family="monospace">--replace placeholder</tspan>: all four findings replaced. Nothing left the machine.</text>
+<g fill="#30363d"><circle cx="804" cy="492" r="3"/><circle cx="816" cy="492" r="3"/><circle cx="828" cy="492" r="3"/><circle cx="840" cy="492" r="3"/><circle cx="852" cy="492" r="3"/><circle cx="864" cy="492" r="3"/></g>
+<g fill="#58a6ff"><circle class="x c c1" cx="804" cy="492" r="3"/><circle class="x c c2" cx="816" cy="492" r="3"/><circle class="x c c3" cx="828" cy="492" r="3"/><circle class="x c c4" cx="840" cy="492" r="3"/><circle class="x c c5" cx="852" cy="492" r="3"/><circle class="x c c6" cx="864" cy="492" r="3"/></g>
+</svg>
