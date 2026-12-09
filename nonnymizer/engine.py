@@ -308,6 +308,53 @@ def _overlapping_children(node, s, e):
     return out
 
 
+def _not_keys(node):
+    """The node and its descendants, without mapping keys and what they contain."""
+    if not node.key:
+        yield node
+        for c in node.children:
+            yield from _not_keys(c)
+
+
+def _decoded_name(f):
+    """Whether an NER finding (after push-down) lands on decoded text. A span that cuts through or swallows an
+    encoded region is the model reading escapes or encoded bytes, and one in a mapping key is a field name: both
+    are dropped, never reported as unresolved."""
+    if f.straddle or f.covers:
+        return False
+    n = f.node
+    while n is not None:
+        if n.key:
+            return False
+        n = n.parent
+    return True
+
+
+_NAME_PIECE = re.compile(r"[^\W_](?:[^\0]*[^\W_])?")
+
+
+def _yield_to_patterns(cands):
+    """Catalog matches own their text: an NER span that overlaps one in the same node keeps only its parts outside
+    them, trimmed to begin and end with a letter or digit ("Alice alice@example.com" keeps "Alice")."""
+    taken = {}
+    for f in cands:
+        if f.pattern != "ner":
+            taken.setdefault(f.node, []).append((f.start, f.end))
+    out = []
+    for f in cands:
+        hits = [(a, b) for a, b in taken.get(f.node, ()) if a < f.end and f.start < b] if f.pattern == "ner" else None
+        if not hits:
+            out.append(f)
+            continue
+        chars = list(f.text)
+        for a, b in hits:
+            for i in range(max(a, f.start), min(b, f.end)):
+                chars[i - f.start] = "\0"
+        out += [_with(f, start=f.start + m.start(), end=f.start + m.end()) for m in _NAME_PIECE.finditer("".join(chars))
+                if any(c.isalpha() for c in m.group())]
+    return out
+
+
 def _apply(text, pieces):
     out, pos = [], 0
     for s, e, t in sorted(pieces, key=lambda p: p[0]):
@@ -422,12 +469,10 @@ class Engine:
                 allowed = self.catalog.allowed(node.text)
                 cands += [f for f in found if not allowed(f.start, f.end)]
         if self.ner and NAME in self.catalog.categories:
-            nodes = [n for n in root.walk() if not n.key and n.text.strip()]
-            for n, spans in zip(nodes, self.ner.find([n.text for n in nodes])):
-                allowed = self.catalog.allowed(n.text)
-                cands += [Finding(NAME, "ner", n, s, e) for s, e in spans if not allowed(s, e)]
+            cands += self._ner(root)
         for f in cands:
             self._push_down(f)
+        cands = _yield_to_patterns([f for f in cands if f.pattern != "ner" or _decoded_name(f)])
         by_node = {}
         for f in sorted(cands, key=lambda f: (f.start - f.end, rank.get(f.pattern, len(rank)), f.start)):
             kept = by_node.setdefault(f.node, [])
@@ -445,6 +490,17 @@ class Engine:
         findings.sort(key=lambda f: f.src)
         unresolved = [Unresolved(reason, _src(n, 0, len(n.text)), node=n) for n, reason in notes]
         return root, findings, unresolved
+
+    def _ner(self, root):
+        """Person names from the NER model, run on the text of every layer outside mapping keys, so a value is read
+        with its context (a JSON string with its field name). Only spans that map onto decoded text are kept
+        (_decoded_name): on bench/names this scored higher than blanking each layer's decoded regions."""
+        nodes = [n for n in _not_keys(root) if any(c.isalpha() for c in n.text)]
+        out = []
+        for n, spans in zip(nodes, self.ner.find([n.text for n in nodes])):
+            allowed = self.catalog.allowed(n.text)
+            out += [Finding(NAME, "ner", n, s, e) for s, e in spans if not allowed(s, e)]
+        return out
 
     @staticmethod
     def _push_down(f):

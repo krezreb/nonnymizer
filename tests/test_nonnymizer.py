@@ -72,6 +72,19 @@ def test_ner_findings_in_layers():
     assert normalize("ÉLAN o'brien", "title") == "Élan O'brien" and normalize("İx", "lower") == "İx"  # offsets kept
 
 
+def test_ner_routing():
+    # a name the model finds in a mapping key, through the document text, is dropped, not unresolved
+    out, s = Engine(ner=FakeNER("Alice Smith")).mask_text('{"Alice Smith": {"email": "x"}}', "json")
+    assert s["status"] == "complete" and out == '{"Alice Smith": {"email": "x"}}', s
+    # a span over an encoded block (the model reading base64) is dropped; the decoded text is what counts
+    b64 = base64.b64encode(b"build 4711 finished ok").decode()
+    out, s = Engine(ner=FakeNER(b64)).mask_text(f"token {b64} done")
+    assert s["status"] == "complete" and out == f"token {b64} done", s
+    # catalog matches own their text: an NER span over an email keeps only the name part
+    recs = list(Engine(ner=FakeNER("Alice alice@example.com")).detect(io.BytesIO(b"from Alice alice@example.com today")))
+    assert [(r["category"], r["source"]) for r in recs if r["type"] == "finding"] == [("person_name", [5, 10]), ("email", [11, 28])]
+
+
 def test_env_options(tmp_path):
     import os
 
@@ -250,7 +263,7 @@ def test_mask_keys():
 
 def test_replacement_templates():
     data = json.loads(Catalog.load().dumps())
-    data["patterns"].append({"id": "last_name.field", "category": "last_name", "regex": "surname=(?P<pii>\\p{Lu}\\p{Ll}+)",
+    data["patterns"].append({"id": "last_name.unquoted", "category": "last_name", "regex": "surname=(?P<pii>\\p{Lu}\\p{Ll}+)",
                              "examples": {"match": ["surname=Doe"], "no_match": ["surname=x"]}, "provenance": {"source": "human", "created": "2026-11-23"}})
     data["replace"]["synthetic"].update(email="person{n}@{domain}", ipv6="{nhex}::1")
     data["replace"]["placeholder"]["email"] = "__EMAIL_ADDRESS_{n}__"

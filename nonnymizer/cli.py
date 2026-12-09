@@ -252,7 +252,7 @@ def _parser():
 
     m = sub.add_parser("mask", parents=[cat, common, ner], formatter_class=_Fmt, epilog=MASK_EPILOG,
                        help="replace PII with synthetic values or placeholders; no models, no network",
-                       description="Replace PII with synthetic values or typed placeholders, using catalog patterns only.")
+                       description="Replace PII with synthetic values or typed placeholders, using catalog patterns (and --ner).")
     m.add_argument("input", nargs="?", help="input file (default: stdin)")
     g = m.add_argument_group("output")
     g.add_argument("--output", metavar="FILE",
@@ -286,7 +286,7 @@ def _parser():
     g.add_argument("--mask-keys", action="store_true", help="also replace PII in JSON and YAML mapping keys")
     _hash_args(g)
 
-    t = sub.add_parser("train", parents=[cat, common, s1], formatter_class=_Fmt, epilog=TRAIN_EPILOG,
+    t = sub.add_parser("train", parents=[cat, common, s1, ner], formatter_class=_Fmt, epilog=TRAIN_EPILOG,
                        help="amend the pattern catalog using an S1 model and an LLM on AWS Bedrock",
                        description="Amend the pattern catalog using an S1 model and an LLM on AWS Bedrock.")
     t.add_argument("inputs", nargs="*", metavar="input", help="files or directories of test data (default: stdin)")
@@ -462,7 +462,7 @@ def main(argv=None):
             return _unmask(a, conf)
         if a.command == "reverse":
             return _reverse(a, conf, catalog, ner)
-        return _train(a, conf, catalog, s1)
+        return _train(a, conf, catalog, s1, ner)
     except (OSError, ValueError, UnicodeError, RuntimeError) as e:  # undecodable input, invalid JSON/YAML, exhausted pools
         _err(f"cannot process input: {e}")
         return 1
@@ -594,7 +594,7 @@ def _reverse(a, conf, catalog, ner=None):
     return proc.returncode or code
 
 
-def _train(a, conf, catalog, s1):
+def _train(a, conf, catalog, s1, ner=None):
     from .train import BedrockLLM, LLMError, Trainer
 
     if not (a.out or a.in_place):
@@ -620,7 +620,7 @@ def _train(a, conf, catalog, s1):
         _err(f"{e}; install with: pipx inject nonnymizer 'anthropic[bedrock]'")
         return 1
     _err(f"masked input text is sent to the Bedrock LLM {model} in {region}")
-    trainer = Trainer(catalog, s1, llm, _config(a, conf), a.max_rounds, a.max_llm_attempts, log=lambda m: _err(m))
+    trainer = Trainer(catalog, s1, llm, _config(a, conf), a.max_rounds, a.max_llm_attempts, log=lambda m: _err(m), ner=ner)
     paths = [Path(p) for p in a.inputs]
     files = [f for p in paths for f in (sorted(x for x in p.rglob("*") if x.is_file()) if p.is_dir() else [p])]
     try:

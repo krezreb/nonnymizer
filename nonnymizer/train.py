@@ -144,8 +144,9 @@ def validate_amendment(catalog, a, original, masked, max_len, provenance):
 
 
 class Trainer:
-    def __init__(self, catalog, s1, llm, config, max_rounds=3, max_llm_attempts=2, log=None):
+    def __init__(self, catalog, s1, llm, config, max_rounds=3, max_llm_attempts=2, log=None, ner=None):
         self.catalog, self.s1, self.llm, self.config = catalog, s1, llm, config
+        self.ner = ner  # names it finds are masked before the S1 check, so the LLM is asked only about the rest
         self.max_rounds, self.max_llm_attempts = max_rounds, max_llm_attempts
         self.log = log or (lambda msg: None)
         self.run_id = f"{today()}-{uuid.uuid4().hex[:8]}"
@@ -155,7 +156,7 @@ class Trainer:
         self._masker()
 
     def _masker(self):
-        self.masker = Engine(self.catalog, config=replace(self.config, partial=True))
+        self.masker = Engine(self.catalog, config=replace(self.config, partial=True), ner=self.ner)
 
     def _mask(self, text):
         out, _ = self.masker.mask_text(text, replace="internal")
