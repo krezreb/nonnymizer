@@ -34,7 +34,7 @@ const busy = ref(false)
 const error = ref(null)
 const hover = ref(null)
 const picked = ref(null)
-const copied = ref(false)
+const copied = ref('') // which copy button was last clicked: 'text' or 'command'
 const backdrop = ref(null)
 const view = ref(null)
 let timer, ctrl, scrollTop = 0
@@ -111,10 +111,10 @@ watch(mode, async () => {
   if (el) el.scrollTop = scrollTop
 })
 
-async function copy() {
-  await navigator.clipboard.writeText(mode.value === 'clear' ? text.value : output.value)
-  copied.value = true
-  setTimeout(() => (copied.value = false), 1500)
+async function copy(value, what) {
+  await navigator.clipboard.writeText(value)
+  copied.value = what
+  setTimeout(() => (copied.value = ''), 1500)
 }
 
 // The masked view is read only, so a paste anywhere replaces the input and shows it masked.
@@ -186,7 +186,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       <div class="head">
         <h2>{{ mode === 'clear' ? 'Your text' : 'Masked output' }}</h2>
         <span class="hint" v-if="mode === 'masked'">Read only. Paste to replace the text.</span>
-        <button class="ghost" @click="copy" :disabled="!text">{{ copied ? 'Copied' : mode === 'clear' ? 'Copy text' : 'Copy masked' }}</button>
+        <button class="ghost" @click="copy(mode === 'clear' ? text : output, 'text')" :disabled="!text">{{ copied === 'text' ? 'Copied' : mode === 'clear' ? 'Copy text' : 'Copy masked' }}</button>
       </div>
       <div class="pane" :class="mode">
         <template v-if="mode === 'clear'">
@@ -234,7 +234,10 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       </div>
     </aside>
   </main>
-  <footer class="cli" aria-label="Command line"><code>{{ command }}</code></footer>
+  <footer class="cli" aria-label="Command line">
+    <code>{{ command }}</code>
+    <button class="ghost" @click="copy(command, 'command')">{{ copied === 'command' ? 'Copied' : 'Copy command' }}</button>
+  </footer>
 </template>
 
 <style>
@@ -269,7 +272,7 @@ code, pre { font-family: var(--mono); }
 .toggle .sel { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(24, 32, 45, 0.15); }
 .toggle .sel:last-child { background: var(--stamp); color: #fff; }
 
-.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr) 340px; }
+.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr) 340px; }
 .side { padding: 16px 18px; border-right: 1px solid var(--rule); overflow: auto; }
 fieldset { border: 0; padding: 0; margin: 0 0 20px; }
 legend { padding: 0; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: var(--slate); }
@@ -287,9 +290,10 @@ h2 { margin: 0; font-size: 15px; }
 .ghost:hover:not(:disabled) { border-color: var(--slate); }
 .ghost:disabled { color: var(--slate); cursor: default; opacity: 0.6; }
 .fmt { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.example { padding: 0 2px; border: 0; background: none; color: var(--stamp); font-size: 12px; cursor: pointer; }
-.example:hover:not(:disabled) { text-decoration: underline; }
-.example:disabled { color: var(--slate); cursor: default; }
+.example { flex: none; padding: 1px 9px; border: 1px solid color-mix(in srgb, var(--stamp) 35%, var(--paper)); border-radius: 999px;
+  background: color-mix(in srgb, var(--stamp) 8%, var(--paper)); color: var(--stamp); font-size: 12px; line-height: 1.4; cursor: pointer; }
+.example:hover:not(:disabled) { background: var(--stamp); border-color: var(--stamp); color: #fff; }
+.example:disabled { background: var(--fog); border-color: var(--rule); color: var(--slate); cursor: default; }
 
 .pane { position: relative; flex: 1; min-height: 240px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); overflow: hidden; }
 .pane.masked { border-color: var(--stamp); box-shadow: inset 4px 0 0 var(--stamp); }
@@ -332,9 +336,9 @@ mark { color: inherit; border-radius: 2px; }
 .detail p { margin: 6px 0 0; color: var(--slate); }
 .regex { margin: 0; padding: 8px 10px; max-height: 140px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fog); border-radius: 6px; color: var(--ink); }
 
-.cli { padding: 8px 20px; border-top: 1px solid var(--rule); background: var(--paper); font: 13px/1.5 var(--mono); white-space: nowrap; overflow-x: auto; }
-.cli::before { content: '$ '; color: var(--slate); }
-.cli code { user-select: all; }
+.cli { display: flex; align-items: center; gap: 12px; padding: 7px 16px 7px 20px; border-top: 1px solid var(--rule); background: var(--paper); }
+.cli code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 13px/1.5 var(--mono); user-select: all; }
+.cli code::before { content: '$ '; color: var(--slate); user-select: none; }
 
 @media (max-width: 1000px) {
   #app { height: auto; }
