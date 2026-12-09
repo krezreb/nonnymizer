@@ -1,0 +1,16 @@
+# The nonny explorer: web UI, Python engine and spaCy NER, on http://127.0.0.1:8765.
+#   docker compose up --build
+# NER_MODELS picks the spaCy models, space separated; a transformer model makes the image much bigger (CPU torch):
+#   NER_MODELS="en_core_web_md en_core_web_trf" docker compose up --build
+services:
+  explorer:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      args:
+        NER_MODELS: ${NER_MODELS:-en_core_web_md}
+    image: nonnymizer-explorer
+    environment:
+      NONNY_HASH_KEY: ${NONNY_HASH_KEY:-}  # empty: a random key per start, so hash tokens change on restart
+    ports:
+      - "127.0.0.1:8765:8765"  # localhost only: the UI shows the pasted text's PII in the clear

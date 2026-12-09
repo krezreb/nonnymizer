@@ -1,4 +1,4 @@
-.PHONY: install_python install_python_ner install_rust uninstall web
+.PHONY: install_python install_python_ner install_rust uninstall
 
 # Installs the `nonny` command (Python) with pipx; --force reinstalls over an existing install.
 install_python:
@@ -22,10 +22,3 @@ install_rust:
 uninstall:
 	-pipx uninstall nonnymizer
 	-cargo uninstall nonnymizer
-
-# Builds the exploratory web UI and serves it on http://127.0.0.1:8765. Needs Node.js, and a Python with the
-# nonnymizer dependencies (the .venv from README's Testing section, or PYTHON=...).
-PYTHON ?= .venv/bin/python
-web:
-	cd web && npm install && npm run build
-	$(PYTHON) web/server.py

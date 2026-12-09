@@ -104,6 +104,7 @@ function onPaste(e) {
 onMounted(async () => {
   window.addEventListener('paste', onPaste)
   models.value = await fetch('/api/ner').then((r) => r.json()).then((d) => d.models).catch(() => [])
+  opts.ner = models.value[0] || ''
 })
 onUnmounted(() => window.removeEventListener('paste', onPaste))
 </script>
@@ -202,7 +203,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
           </template>
           <p>Found at level {{ detail.level }}<template v-if="detail.level">, inside {{ where(detail) }}</template>.</p>
         </template>
-        <p v-else class="empty">Point at a finding to see the pattern that matched it.</p>
+        <p v-else class="empty">Point at a finding to see the pattern or model that found it.</p>
       </div>
     </aside>
   </main>

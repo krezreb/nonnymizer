@@ -376,23 +376,19 @@ findings = list(engine.detect(io.BytesIO(b"mail bob@example.org"), "text"))
 
 ### Web UI
 
-`web/` is an exploratory web UI, after regex101: paste text, pick the format and options, and see every finding highlighted, with the pattern that matched it. A switch flips the text between cleartext and masked; in the masked view, paste anywhere to replace the text. It runs the Python engine with `--partial`, so a finding that cannot be replaced is shown with the reason instead of stopping the output.
+`web/` is an exploratory web UI, after regex101: paste text, pick the format and options, and see every finding highlighted, with the pattern or model that found it. A switch flips the text between cleartext and masked; in the masked view, paste anywhere to replace the text. It runs the Python engine with `--partial`, so a finding that cannot be replaced is shown with the reason instead of stopping the output.
+
+Start it with Docker Compose from the repository root, then open http://127.0.0.1:8765:
 
 ```bash
-make web                                  # npm install, build, and serve on http://127.0.0.1:8765
-cd web && npm run dev                     # development: Vite with hot reload; run python web/server.py alongside
+docker compose up --build                                                 # with en_core_web_md for person names
+NER_MODELS="en_core_web_md en_core_web_trf" docker compose up --build     # more models to pick from; trf adds CPU torch (much bigger image)
+NONNY_HASH_KEY=$(openssl rand -hex 16) docker compose up --build          # hash tokens that stay the same across restarts
 ```
 
-`web/server.py` uses only the Python standard library and the checkout's `nonnymizer` package. It answers only requests addressed to localhost, because its responses hold the input in the clear. Hash tokens use `NONNY_HASH_KEY` when set, otherwise a random key per server. No S1 model.
+The image holds the UI, the Python engine, spaCy, and the `NER_MODELS`. The port is published on localhost only, and the server answers only requests addressed to localhost, because its responses hold the input in the clear. Person names are found with the first model by default; the case setting defaults to what scored best in `bench/names` (lower case for `en_core_web_md`, title case for `en_core_web_trf`) and to the text as written for other models. No S1 model.
 
-To find person names, pick a spaCy model under "Person names". The list shows the models installed for the Python that runs the server, so run it with one that has spaCy, for example the pipx environment of `make install_python_ner`:
-
-```bash
-make install_python_ner
-make web PYTHON=$(pipx environment --value PIPX_LOCAL_VENVS)/nonnymizer/bin/python
-```
-
-The case setting defaults to what scored best in `bench/names` (lower case for `en_core_web_md`, title case for `en_core_web_trf`) and to the text as written for other models.
+Without Docker, for development: run `python web/server.py` with a Python that has the nonnymizer dependencies (and spaCy with a model, for names), and `npm install && npm run dev` in `web/` for Vite with hot reload on http://localhost:5173.
 
 ## Testing
 
@@ -419,11 +415,12 @@ python3 -m venv .venv
 | - | - |
 | `SPECS.md` | Design specification. |
 | `docs/` | Animated overviews (SVG). |
-| `Makefile` | `install_python`, `install_rust`, `uninstall`, and `web` targets. |
+| `Makefile` | `install_python`, `install_rust`, and `uninstall` targets. |
+| `compose.yaml` | Docker Compose for the web UI (`docker compose up --build`). |
 | `nonnymizer/` | Python package: `engine.py` (chunking, scanning, masking), `layers.py` (codecs), `catalog.py`, `s1.py`, `train.py`, `cli.py`. |
 | `nonnymizer/patterns.json`, `catalog.schema.json`, `codecs.json` | Shared data, embedded in the Rust build too. |
 | `rust/` | Rust implementation. |
 | `conformance/` | Cross-language test fixtures. |
 | `tests/` | Python tests, Veil evaluation, implementation comparison, Veil corpus data. |
 | `deploy/kev/` | Docker setup for a Kev S1 model server. |
-| `web/` | Exploratory web UI (Vite and Vue) and its Python backend, `server.py`. |
+| `web/` | Exploratory web UI (Vite and Vue), its Python backend `server.py`, and its `Dockerfile`. |
