@@ -119,6 +119,10 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       <label :class="{ sel: mode === 'masked' }"><input type="radio" v-model="mode" value="masked" />Masked</label>
     </div>
   </header>
+  <div class="alerts" role="alert" v-if="error || alerts.length">
+    <p v-if="error">{{ error }}</p>
+    <p v-for="a in alerts" :key="a">{{ a }}</p>
+  </div>
 
   <main class="grid">
     <aside class="side">
@@ -169,8 +173,6 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
         </template>
         <pre v-else class="layer view" ref="view" tabindex="0" aria-label="Masked output" @scroll="scrollTop = $event.target.scrollTop"><template v-for="(s, i) in shown" :key="i"><mark v-if="s.ids" :class="markClass(s)" :style="markStyle(s)" @mouseenter="hover = s.ids[0]" @mouseleave="hover = null" @click="picked = s.ids[0]" :title="s.clear">{{ s.masked }}</mark><template v-else>{{ s }}</template></template></pre>
       </div>
-      <p class="alert" v-if="error">{{ error }}</p>
-      <p class="alert" v-for="a in alerts" :key="a">{{ a }}</p>
     </section>
 
     <aside class="findings">
@@ -179,7 +181,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
         <span class="count">{{ result.findings.length }} found<template v-if="unresolved">, <em>{{ unresolved }} not replaced</em></template></span>
         <span class="busy" v-if="busy">Updating…</span>
       </div>
-      <p class="empty" v-if="!result.findings.length">{{ text ? 'No personal data found with these settings.' : 'Findings appear here as you type.' }}</p>
+      <p class="empty" v-if="!result.findings.length">{{ error ? 'No findings: see the error at the top.' : text ? 'No personal data found with these settings.' : 'Findings appear here as you type.' }}</p>
       <ol class="list">
         <li v-for="(f, i) in result.findings" :key="i">
           <button :class="{ on: focus === i, bad: f.unresolved }" :style="{ '--hl': color(f) }"
@@ -276,7 +278,9 @@ mark { color: inherit; border-radius: 2px; }
 .view mark.bad { background: none; box-shadow: inset 0 -2px 0 var(--alarm); text-decoration: line-through wavy var(--alarm); }
 .view mark.on { outline: 2px solid var(--ink); }
 @keyframes tape { from { background-size: 0% 100%; } }
-.alert { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--alarm); background: color-mix(in srgb, var(--alarm) 8%, var(--paper)); font-size: 13px; }
+.alerts { padding: 8px 20px; border-bottom: 1px solid color-mix(in srgb, var(--alarm) 35%, var(--paper));
+  box-shadow: inset 4px 0 0 var(--alarm); background: color-mix(in srgb, var(--alarm) 10%, var(--paper)); font-weight: 600; }
+.alerts p { margin: 2px 0; }
 
 .findings { display: flex; flex-direction: column; min-height: 0; padding: 12px 16px 16px; border-left: 1px solid var(--rule); background: var(--paper); }
 .list { flex: 1; overflow: auto; margin: 0 -6px; padding: 0 6px; list-style: none; }
