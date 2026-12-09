@@ -4,3 +4,4 @@ __pycache__/
 rust/target/
 build/
 bench/names/.cache/
+.claude/
