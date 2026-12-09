@@ -1,8 +1,16 @@
-"""Named entity recognition bench for person names: spaCy models on the labelled name corpus (corpus.py).
+"""Named entity recognition bench for person names: NER models on the labelled name corpus (corpus.py).
 
     pip install spacy && python -m spacy download en_core_web_sm      # and _md, _lg, _trf
     python bench/names/ner.py [--models en_core_web_sm,en_core_web_md,en_core_web_lg,en_core_web_trf] [--limit N]
                               [--case none,lower,title] [--lexicon [--words /usr/share/dict/words]] [--layers]
+
+A model name is a spaCy model, or one of these Hugging Face models (downloaded on first use):
+  gliner:MODEL   GLiNER (pip install gliner), e.g. gliner:nvidia/gliner-PII. Labels first_name and last_name at
+                 threshold 0.3, spans only spaces apart merged; texts over 300 words run in overlapping windows.
+  hf:MODEL       a BIOES token classifier (pip install torch transformers), e.g. hf:openai/privacy-filter;
+                 private_person spans from a constrained Viterbi decode.
+spacy-transformers (en_core_web_trf) pins an older transformers than openai/privacy-filter needs: run spaCy and
+hf: models from separate environments.
 
 --case normalizes the text before NER, one run per mode: none (as written), lower (all lowercase), title (the first
 letter of every word uppercase, the rest lowercase). The models are trained on cased text, so this measures how much
@@ -21,7 +29,7 @@ never replaces them, and NER on a bare key ("id", "lang") guesses. Tree building
 
 PERSON entities with no letter (a bare number) are dropped in every mode.
 
-Each model runs only the components NER needs (tok2vec or transformer, ner); PERSON entities are the predictions.
+A spaCy model runs only the components NER needs (tok2vec or transformer, ner); PERSON entities are the predictions.
 Scores: exact (the predicted byte span equals the gold span) and overlap (any overlap counts, so "Mr Bradley"
 for gold "Bradley" counts). Results go to --out as JSON (spans and counts, no document text) and a Markdown
 summary on stdout, followed by what each model found in the example sentences.
@@ -30,6 +38,7 @@ summary on stdout, followed by what each model found in the example sentences.
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -39,7 +48,7 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1])]  # corpus, make_lexicon; nonnym
 
 import corpus  # noqa: E402
 import make_lexicon  # noqa: E402
-from nonnymizer.ner import normalize  # noqa: E402
+from nonnymizer.ner import SpacyNER, normalize  # noqa: E402
 
 # (text, names that must be found); hand-written cases with the gold value as it appears in the text
 EXAMPLES = [
@@ -48,7 +57,6 @@ EXAMPLES = [
     ('{"name": "Martha Manley", "favorite_animal": "dogs"}', ["Martha Manley"]),
     ("qsdf qsdf brent lovelace sdlksdfg ", ["brent lovelace"]),
 ]
-KEEP = {"tok2vec", "transformer", "ner"}
 
 
 def example_docs():
@@ -120,14 +128,118 @@ def slices(docs, preds):
     return out
 
 
-def run_model(nlp, case, nodes, batch_size):
-    """PERSON character spans per document and node, and the seconds NER took."""
-    texts = [normalize(n.text, case) for ns in nodes for n in ns]
-    with nlp.select_pipes(enable=[p for p in nlp.pipe_names if p in KEEP]):
-        t = time.perf_counter()
-        flat = iter([[(e.start_char, e.end_char) for e in doc.ents if e.label_ == "PERSON" and any(c.isalpha() for c in e.text)]
-                     for doc in nlp.pipe(texts, batch_size=batch_size)])
-        dt = time.perf_counter() - t
+def _merge(text, spans):
+    """Sorted spans with a letter; overlapping spans, or spans only spaces apart, become one."""
+    out = []
+    for a, b in sorted(spans):
+        if out and not text[out[-1][1]:a].strip(" "):
+            out[-1] = (out[-1][0], max(b, out[-1][1]))
+        else:
+            out.append((a, b))
+    return [(a, b) for a, b in out if any(c.isalpha() for c in text[a:b])]
+
+
+class Gliner:
+    """gliner:MODEL. Same interface as nonnymizer.ner.SpacyNER: a case attribute, find(texts) -> character spans."""
+    LABELS = ["first_name", "last_name"]  # on gliner-PII, "person" also tags junk words ("qsdf") in lowercase text
+    WORD = re.compile(r"\w+(?:[-_]\w+)*|\S")  # GLiNER's whitespace words splitter; the model reads at most 384 words
+
+    def __init__(self, model, batch_size, threshold=0.3):  # 0.3: the threshold NVIDIA evaluated gliner-PII at
+        from gliner import GLiNER
+
+        self.model, self.batch_size, self.threshold, self.case = GLiNER.from_pretrained(model), batch_size, threshold, "none"
+
+    def find(self, texts):
+        texts = [normalize(t, self.case) for t in texts]
+        wins = [(i, a, w) for i, t in enumerate(texts) for a, w in self.windows(t) if w.strip()]
+        ents = self.model.inference([w for _, _, w in wins], self.LABELS, threshold=self.threshold, batch_size=self.batch_size)
+        spans = [[] for _ in texts]
+        for (i, a, _), es in zip(wins, ents):
+            spans[i] += [(a + e["start"], a + e["end"]) for e in es]
+        return [_merge(t, s) for t, s in zip(texts, spans)]
+
+    @classmethod
+    def windows(cls, text, size=300, step=250):
+        """(offset, text) windows of at most size words, step words apart: a name at a cut is whole in the next one."""
+        starts, out, i = [m.start() for m in cls.WORD.finditer(text)], [], 0
+        while True:
+            a, end = starts[i] if i else 0, i + size
+            if end >= len(starts):
+                return out + [(a, text[a:])]
+            out.append((a, text[a:starts[end]]))
+            i += step
+
+
+class TokenClassifier:
+    """hf:MODEL, a BIOES token classifier such as openai/privacy-filter. Same interface as Gliner."""
+    LABEL = "private_person"
+
+    def __init__(self, model):
+        import torch
+        from transformers import AutoModelForTokenClassification, AutoTokenizer
+
+        self.tok = AutoTokenizer.from_pretrained(model)
+        self.model = AutoModelForTokenClassification.from_pretrained(model).eval()
+        labels = [self.model.config.id2label[i] for i in range(self.model.config.num_labels)]
+        self.tag, self.cat = [x[0] for x in labels], [x[2:] for x in labels]  # "B-private_person" -> "B", "private_person"
+        self.ok = torch.tensor([[(p in "OES" and n in "OBS") or (p in "BI" and n in "IE" and self.cat[i] == self.cat[j])
+                                 for j, n in enumerate(self.tag)] for i, p in enumerate(self.tag)])
+        self.first, self.last = torch.tensor([t in "OBS" for t in self.tag]), torch.tensor([t in "OES" for t in self.tag])
+        self.case = "none"
+
+    def find(self, texts):
+        import torch
+
+        out = []
+        for text in texts:
+            text = normalize(text, self.case)
+            if not text.strip():
+                out.append([])
+                continue
+            enc = self.tok(text, return_tensors="pt", return_offsets_mapping=True)
+            offsets = enc.pop("offset_mapping")[0].tolist()
+            with torch.inference_mode():
+                lp = self.model(**enc).logits[0].float().log_softmax(-1)
+            spans, a = [], 0
+            for (s, e), k in zip(offsets, self.viterbi(lp)):
+                if self.tag[k] in "BS":
+                    a = s + len(text[s:e]) - len(text[s:e].lstrip())  # tokens carry their leading space
+                if self.tag[k] in "ES" and self.cat[k] == self.LABEL:
+                    spans.append((a, e))
+            out.append(_merge(text, spans))
+        return out
+
+    def viterbi(self, lp):
+        """Most likely tag path that keeps BIOES order (B and I go on to I or E of the same category, then O, B or S).
+        Argmax per token breaks names ("lov" I, "el" O, "ace" E in "lovelace")."""
+        # ponytail: no transition biases; the opf release tunes six for its operating points, the HF weights ship none
+        import torch
+
+        score, back = lp[0].masked_fill(~self.first, -torch.inf), []
+        for x in lp[1:]:
+            best, arg = score[:, None].expand_as(self.ok).masked_fill(~self.ok, -torch.inf).max(0)
+            back.append(arg)
+            score = best + x
+        path = [int(score.masked_fill(~self.last, -torch.inf).argmax())]
+        for arg in reversed(back):
+            path.append(int(arg[path[-1]]))
+        return path[::-1]
+
+
+def load(model, batch_size):
+    if model.startswith("gliner:"):
+        return Gliner(model[7:], batch_size)
+    if model.startswith("hf:"):
+        return TokenClassifier(model[3:])
+    return SpacyNER(model, batch_size=batch_size)
+
+
+def run_model(ner, case, nodes):
+    """Person-name character spans per document and node, and the seconds NER took."""
+    ner.case = case
+    t = time.perf_counter()
+    flat = iter(ner.find([n.text for ns in nodes for n in ns]))
+    dt = time.perf_counter() - t
     return [[next(flat) for _ in ns] for ns in nodes], dt
 
 
@@ -212,15 +324,13 @@ def main():
         lex = to_doc(docs, nodes, [[find(n.text) for n in ns] for ns in nodes])
         lex_s = time.perf_counter() - t + tree_s
         results.append(result("lexicon", "none", docs, lex, lex_s, lex_load))
-    import spacy
-
     for m in a.models.split(","):
         t = time.perf_counter()
-        nlp = spacy.load(m)
+        ner = load(m, a.batch_size)
         load_s = time.perf_counter() - t
         for case in a.case.split(","):
             print(f"running {m} case={case}", file=sys.stderr)
-            spans, dt = run_model(nlp, case, nodes, a.batch_size)
+            spans, dt = run_model(ner, case, nodes)
             preds, dt = to_doc(docs, nodes, spans), dt + tree_s
             label = m if case == "none" else f"{m} ({case})"
             results.append(result(label, case, docs, preds, dt, load_s))
@@ -231,7 +341,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     path = out / time.strftime("ner-%Y%m%d-%H%M%S.json")
     counts = {k: sum(1 for d in docs if d["source"] == k) for k in sorted({d["source"] for d in docs})}
-    path.write_text(json.dumps({"documents": counts, "cores": os.cpu_count(), "layers": a.layers, "nodes": sum(map(len, nodes)), "spacy": spacy.__version__, "results": results}, indent=1) + "\n")
+    path.write_text(json.dumps({"documents": counts, "cores": os.cpu_count(), "layers": a.layers, "nodes": sum(map(len, nodes)),
+                                **{k: sys.modules[k].__version__ for k in ("spacy", "gliner", "transformers", "torch") if k in sys.modules},
+                                "results": results}, indent=1) + "\n")
     print(f"documents: {len(docs)} {counts}; layers: {a.layers} ({sum(map(len, nodes))} texts scanned)\n")
     print(report(results, docs))
     print(f"\nfull results: {path}", file=sys.stderr)
