@@ -6,8 +6,13 @@ import customer from './examples/customer.json?raw'
 import billing from './examples/billing.yaml?raw'
 import shop from './examples/shop.sql?raw'
 
-// Invented data, one example per format; shop.sql is a MySQL dump. The example buttons change the text only.
+// Invented data, one example per format; shop.sql is a MySQL dump.
 const EXAMPLES = { text: logs, jsonl: events, json: customer, yaml: billing, sql: shop }
+function loadExample(format) {
+  text.value = EXAMPLES[format]
+  opts.format = format
+  if (format === 'sql') opts.sql_dialect = 'mysql'
+}
 const FORMATS = [['text', 'Text and logs'], ['jsonl', 'JSON Lines'], ['json', 'JSON'], ['yaml', 'YAML'], ['sql', 'SQL']]
 const DIALECTS = ['ansi', 'postgres', 'mysql', 'sqlite']
 const REPLACE = [['synthetic', 'Synthetic values'], ['placeholder', 'Placeholders'], ['indexed', 'Indexed placeholders'],
@@ -45,6 +50,19 @@ const shown = computed(() => {
   return segs.map((s) => s.clear ?? s).join('') === text.value ? segs : [text.value]
 })
 const output = computed(() => shown.value.map((s) => s.masked ?? s).join(''))
+// The nonny command for the selected options, with only the flags that differ from the CLI's defaults.
+const command = computed(() => {
+  const o = opts, a = ['nonny mask']
+  if (o.format !== 'text') a.push(`--format ${o.format}`)
+  if (o.format === 'sql') a.push(`--sql-dialect ${o.sql_dialect}`)
+  if (o.replace !== 'synthetic') a.push(`--replace ${o.replace}`)
+  if (o.locale !== 'en') a.push(`--locale ${o.locale}`)
+  if (o.credentials) a.push('--credentials')
+  if (o.mask_keys) a.push('--mask-keys')
+  if (o.ner) a.push(`--ner ${o.ner}`)
+  if (o.ner && o.ner_case !== 'none') a.push(`--ner-case ${o.ner_case}`)
+  return [...a, `input.${o.format === 'text' ? 'log' : o.format}`].join(' ')
+})
 const alerts = computed(() => {
   const n = {}
   for (const a of [...result.value.notes, ...result.value.warnings]) n[a] = (n[a] || 0) + 1
@@ -132,8 +150,8 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
         <legend>Format</legend>
         <div v-for="[v, l] in FORMATS" :key="v" class="fmt">
           <label class="opt"><input type="radio" v-model="opts.format" :value="v" />{{ l }}</label>
-          <button class="example" @click="text = EXAMPLES[v]" :disabled="text === EXAMPLES[v]"
-                  :aria-label="`Replace the text with the ${l} example`">example</button>
+          <button class="example" @click="loadExample(v)" :disabled="text === EXAMPLES[v] && opts.format === v"
+                  :aria-label="`Load the ${l} example`">example</button>
         </div>
         <label v-if="opts.format === 'sql'" class="sub">Dialect
           <select v-model="opts.sql_dialect"><option v-for="d in DIALECTS" :key="d">{{ d }}</option></select>
@@ -216,6 +234,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       </div>
     </aside>
   </main>
+  <footer class="cli" aria-label="Command line"><code>{{ command }}</code></footer>
 </template>
 
 <style>
@@ -312,6 +331,10 @@ mark { color: inherit; border-radius: 2px; }
 .detail h3 { margin: 0 0 6px; font-size: 13px; }
 .detail p { margin: 6px 0 0; color: var(--slate); }
 .regex { margin: 0; padding: 8px 10px; max-height: 140px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fog); border-radius: 6px; color: var(--ink); }
+
+.cli { padding: 8px 20px; border-top: 1px solid var(--rule); background: var(--paper); font: 13px/1.5 var(--mono); white-space: nowrap; overflow-x: auto; }
+.cli::before { content: '$ '; color: var(--slate); }
+.cli code { user-select: all; }
 
 @media (max-width: 1000px) {
   #app { height: auto; }
