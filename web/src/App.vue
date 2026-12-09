@@ -67,7 +67,8 @@ async function run() {
     if (picked.value >= data.findings.length) picked.value = null
   } catch (e) {
     if (e.name === 'AbortError') return
-    error.value = e instanceof SyntaxError ? 'The engine is not running. Start it with python web/server.py.' : e.message
+    // A refusal or a bad request comes back as JSON with its reason; no answer, or not JSON, means no engine.
+    error.value = e instanceof SyntaxError || e instanceof TypeError ? 'The engine is not running. Start it with make up.' : e.message
   }
   busy.value = false
 }

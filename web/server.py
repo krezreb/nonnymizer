@@ -25,7 +25,7 @@ from nonnymizer.engine import _apply  # noqa: E402
 from nonnymizer.ner import CASES  # noqa: E402
 
 DIST = Path(__file__).resolve().parent / "dist"
-LOCAL = {"localhost", "127.0.0.1", "[::1]"}
+LOCAL = {"localhost", "127.0.0.1", "[::1]", "0.0.0.0"}  # DNS rebinding needs a domain name of the attacker's
 REPLACE = ("synthetic", "placeholder", "hash")
 HASH_KEY = os.environ.get("NONNY_HASH_KEY") or secrets.token_hex(16)  # one key per server: tokens stay put while typing
 NER_LOCK = threading.Lock()  # ponytail: one lock for every NER request (spaCy is not thread safe); fine for one user
@@ -128,8 +128,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-        if self.path != "/api/mask" or host not in LOCAL:  # Host check: no DNS rebinding from another site
-            return self.send_error(404 if host in LOCAL else 403)
+        if host not in LOCAL:  # Host check: no DNS rebinding from another site
+            return self.reply(403, {"error": f"The engine answers only on localhost, not {host}. "
+                                             f"Open http://127.0.0.1:{self.server.server_port}/ instead."})
+        if self.path != "/api/mask":
+            return self.send_error(404)
         try:
             self.reply(200, explore(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))))
         except (ValueError, RuntimeError) as e:
@@ -152,7 +155,7 @@ def main():
     if not DIST.is_dir():
         print(f"{DIST} not found: run `npm install && npm run build` in web/, or `npm run dev` there for the dev server",
               file=sys.stderr)
-    print(f"nonny explorer on http://{a.host}:{a.port}", file=sys.stderr)
+    print(f"nonny explorer on http://{'127.0.0.1' if a.host in ('0.0.0.0', '::') else a.host}:{a.port}", file=sys.stderr)
     ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
 
 
