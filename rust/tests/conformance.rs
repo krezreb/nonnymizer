@@ -74,7 +74,7 @@ fn mask_with(catalog: &str, text: &str, placeholder: bool) -> Result<String, Str
 #[test]
 fn replacement_templates() {
     let mut data: Value = serde_json::from_str(nonnymizer::catalog::DEFAULT_CATALOG).unwrap();
-    data["patterns"].as_array_mut().unwrap().push(serde_json::json!({"id": "last_name.field", "category": "last_name", "regex": "surname=(?P<pii>\\p{Lu}\\p{Ll}+)",
+    data["patterns"].as_array_mut().unwrap().push(serde_json::json!({"id": "last_name.unquoted", "category": "last_name", "regex": "surname=(?P<pii>\\p{Lu}\\p{Ll}+)",
         "examples": {"match": ["surname=Doe"], "no_match": ["surname=x"]}, "provenance": {"source": "human", "created": "2026-11-23"}}));
     data["replace"]["synthetic"]["email"] = "person{n}@{domain}".into();
     data["replace"]["synthetic"]["ipv6"] = "{nhex}::1".into();

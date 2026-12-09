@@ -247,6 +247,93 @@
         "source": "human",
         "created": "2026-12-08"
       }
+    },
+    {
+      "id": "first_name.field",
+      "category": "first_name",
+      "regex": "(?i)\\b(?:first[ _-]?name|given[ _-]?name|forename|fname|pr[eé]nom|vorname)[\\\"']?[ \\t]*[:=][ \\t]*[\\\"'](?P<pii>\\p{L}(?:[\\p{L}\\p{M} .-]|['’]\\p{L})*\\p{L}|\\p{L})",
+      "examples": {
+        "match": [
+          "\"first_name\": \"Camille\"",
+          "'given_name': 'Jean-Luc'",
+          "\"prénom\":\"Léa\""
+        ],
+        "no_match": [
+          "\"first_name\": null",
+          "first_name=Camille",
+          "\"first_name\": \"\""
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-12-09"
+      }
+    },
+    {
+      "id": "last_name.field",
+      "category": "last_name",
+      "regex": "(?i)\\b(?:last[ _-]?name|family[ _-]?name|sur[ _-]?name|lname|nachname|familienname|nom[ _-]de[ _-]famille|apellidos?)[\\\"']?[ \\t]*[:=][ \\t]*[\\\"'](?P<pii>\\p{L}(?:[\\p{L}\\p{M} .-]|['’]\\p{L})*\\p{L}|\\p{L})",
+      "examples": {
+        "match": [
+          "\"last_name\": \"O'Brien\"",
+          "\"surname\":\"Dubois\"",
+          "\"Nachname\": \"Müller\""
+        ],
+        "no_match": [
+          "\"last_name\": null",
+          "\"lastname\": 42",
+          "last_name: Dubois"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-12-09"
+      }
+    },
+    {
+      "id": "person_name.field",
+      "category": "person_name",
+      "regex": "(?i)\\b(?:(?:full|display|real|contact|customer|client|patient|employee|account[ _-]?holder|card[ _-]?holder)[ _-]?name|cardholder|nom[ _-]complet)[\\\"']?[ \\t]*[:=][ \\t]*[\\\"'](?P<pii>\\p{L}(?:[\\p{L}\\p{M} .-]|['’]\\p{L})*\\p{L})",
+      "examples": {
+        "match": [
+          "\"full_name\": \"Mary Ann Smith\"",
+          "\"cardholder\": \"J. R. Hartley\"",
+          "'display_name': 'Ana de la Cruz'"
+        ],
+        "no_match": [
+          "\"full_name\": null",
+          "\"display_name\": \"\"",
+          "\"username\": \"jdoe\""
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-12-09"
+      }
+    },
+    {
+      "id": "postal_address.field",
+      "category": "postal_address",
+      "regex": "(?i)\\b(?:(?:(?:street|postal|mailing|home|billing|shipping|delivery|residential)[ _-]?)?address(?:[ _-]?line[ _-]?[1-3])?|street|adresse|anschrift|stra(?:ss|ß)e|direcci[oó]n)[\\\"']?[ \\t]*[:=][ \\t]*[\\\"'](?P<pii>[\\p{L}\\p{N}](?:[^\\\"'\\r\\n<>\\{\\} ]|['’]\\p{L})* (?:[^\\\"'\\r\\n<>\\{\\}]|['’]\\p{L})*[\\p{L}\\p{N}.])",
+      "examples": {
+        "match": [
+          "\"address\": \"221B Baker Street, London\"",
+          "\"shipping_address\": \"12 Rue de la Paix, 75002 Paris\"",
+          "'Straße': 'Hauptstraße 5'",
+          "\"address_line_1\": \"1 O'Connell Street\""
+        ],
+        "no_match": [
+          "\"ip_address\": \"10.0.0.1 \"",
+          "\"address\": \"10.0.0.5:8500\"",
+          "\"address\": null",
+          "\"Email Address\": \"jo@example.com\"",
+          "address: 221B Baker Street"
+        ]
+      },
+      "provenance": {
+        "source": "human",
+        "created": "2026-12-09"
+      }
     }
   ],
   "negative_corpus": [
