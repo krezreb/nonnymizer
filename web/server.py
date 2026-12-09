@@ -27,14 +27,22 @@ from nonnymizer.ner import CASES  # noqa: E402
 
 DIST = Path(__file__).resolve().parent / "dist"
 LOCAL = {"localhost", "127.0.0.1", "[::1]", "0.0.0.0"}  # DNS rebinding needs a domain name of the attacker's
-REPLACE = ("synthetic", "placeholder", "hash")
+REPLACE = ("synthetic", "placeholder", "indexed", "hash")  # indexed: placeholders numbered per value
 HASH_KEY = os.environ.get("NONNY_HASH_KEY") or secrets.token_hex(16)  # one key per server: tokens stay put while typing
 NER_LOCK = threading.Lock()  # ponytail: one lock for every NER request (spaCy is not thread safe); fine for one user
 
 
 @cache
-def catalog(credentials):
-    return Catalog.load(credentials=credentials)
+def catalog(credentials, indexed=False):
+    """The built-in catalog. indexed: every placeholder template gets {n}, so __EMAIL_ADDRESS__ becomes
+    __EMAIL_ADDRESS_1__, __EMAIL_ADDRESS_2__, ... with the same number for the same value."""
+    cat = Catalog.load(credentials=credentials)
+    if indexed:
+        ph = cat.templates["placeholder"]
+        for c in cat.categories:
+            t = ph.get(c) or f"__{c.upper()}__"  # the engine's default for a category without a template
+            ph[c] = t if "{n}" in t else f"{t[:-2]}_{{n}}__" if t.endswith("__") else f"{t}_{{n}}"
+    return cat
 
 
 @cache
@@ -74,7 +82,8 @@ def explore(req):
         raise ValueError(f"spaCy model {model!r} is not installed for this server's Python")
     if case not in CASES:
         raise ValueError(f"ner_case must be one of {', '.join(CASES)}")
-    cat = catalog(bool(req.get("credentials")))
+    cat = catalog(bool(req.get("credentials")), mode == "indexed")
+    mode = "placeholder" if mode == "indexed" else mode
     cfg = Config(replace=mode, hash_key=HASH_KEY, partial=True, locale=str(req.get("locale", "en")),
                  sql_dialect=req.get("sql_dialect") or None, mask_keys=bool(req.get("mask_keys")))
     segments, findings, notes = [], [], []

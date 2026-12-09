@@ -9,7 +9,8 @@ const SAMPLE = `2026-12-09 10:41:07 GET /login?user=alice%40example.com&next=%2F
 `
 const FORMATS = [['text', 'Text and logs'], ['jsonl', 'JSON Lines'], ['json', 'JSON'], ['yaml', 'YAML'], ['sql', 'SQL']]
 const DIALECTS = ['ansi', 'postgres', 'mysql', 'sqlite']
-const REPLACE = [['synthetic', 'Synthetic values'], ['placeholder', 'Placeholders'], ['hash', 'Hash tokens']]
+const REPLACE = [['synthetic', 'Synthetic values'], ['placeholder', 'Placeholders'], ['indexed', 'Indexed placeholders'],
+  ['hash', 'Hash tokens']]
 const CASES = [['none', 'As written'], ['lower', 'Lower case'], ['title', 'Title Case']]
 const CODECS = { url: 'URL-encoded', base64: 'Base64', json_string: 'JSON string', html_entities: 'HTML entities',
   yaml_scalar: 'YAML scalar', sql_string: 'SQL string', sql_comment: 'SQL comment' }

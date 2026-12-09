@@ -548,6 +548,17 @@ def test_ner_span_strips_whitespace():
     assert _strip(SimpleNamespace(text=" Ann", start_char=3, end_char=7)) == (4, 7)
 
 
+def test_web_explore_indexed_placeholders():
+    sys.path.insert(0, str(ROOT / "web"))
+    from server import explore
+    masked = lambda r: [s["masked"] for s in r["segments"] if not isinstance(s, str)]
+    r = explore({"text": "a@example.com b@example.com a@example.com 198.51.100.7 password=hunter2hunter2",
+                 "replace": "indexed", "credentials": True})
+    assert masked(r) == ["__EMAIL_ADDRESS_1__", "__EMAIL_ADDRESS_2__", "__EMAIL_ADDRESS_1__", "__IP4_ADDRESS_1__",
+                         "__CREDENTIAL_1__"], masked(r)
+    assert masked(explore({"text": "a@example.com b@example.com", "replace": "placeholder"})) == ["__EMAIL_ADDRESS__"] * 2
+
+
 def test_web_explore_ner():
     sys.path.insert(0, str(ROOT / "web"))
     import server
