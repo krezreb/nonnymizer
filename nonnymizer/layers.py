@@ -824,8 +824,10 @@ def _seen(node):
     return node.style["seen"]
 
 
-def encode_piece(node, text):
-    """Encode `text` for insertion into a segment-mapped region, imitating the original encoding."""
+def encode_piece(node, text, span=None):
+    """Encode `text` for insertion into a segment-mapped region, imitating the original encoding. With `span`, the
+    decoded range that `text` re-encodes (a Base64 block), a character is first encoded as it was inside that range:
+    Base64 padding in a URL stays %3D even where the region also has a literal '=' separator."""
     if node.codec == "yaml_scalar":
         return _encode_yaml(node, text)
     if node.codec == "sql_comment":
@@ -838,7 +840,12 @@ def encode_piece(node, text):
         "url": lambda ch: _encode_url_char(ch, node.style),
         "html_entities": lambda ch: _HTML_DEFAULT.get(ch, ch),
     }[node.codec]
-    out = "".join(seen.get(ch) or default(ch) for ch in text)
+    local = {}
+    if span:
+        raw = node.parent.text[node.start:node.end]
+        for i in range(*span):
+            local.setdefault(node.text[i], raw[node.enc[i]:node.enc[i + 1]])
+    out = "".join(local.get(ch) or seen.get(ch) or default(ch) for ch in text)
     if node.style.get("dollar") and node.style["quote"] in out:
         raise EncodeError("replacement contains the dollar-quote tag")
     return out

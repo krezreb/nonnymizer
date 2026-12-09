@@ -357,7 +357,7 @@ def _yield_to_patterns(cands):
 
 def _apply(text, pieces):
     out, pos = [], 0
-    for s, e, t in sorted(pieces, key=lambda p: p[0]):
+    for s, e, t, *_ in sorted(pieces, key=lambda p: p[0]):
         out += (text[pos:s], t)
         pos = e
     out.append(text[pos:])
@@ -655,22 +655,25 @@ class Engine:
                 n = n.parent
 
         def pieces(n, lo, hi):
-            """Edits in n.text coordinates. Segment layers pass their edits up piece by piece, so every
-            unchanged character keeps its original encoding at every level."""
-            ps = [(f.start, f.end, repl(f)) for f in by_node.get(n, ()) if lo <= f.start and f.end <= hi]
+            """Edits (start, end, text, whole) in n.text coordinates. Segment layers pass their edits up piece by
+            piece, so every unchanged character keeps its original encoding at every level. A replacement value
+            is encoded as the region encodes each character; a `whole` piece, a re-encoded Base64 block or plain
+            scalar, as the span it replaces did (Base64 padding in a URL stays %3D next to a literal '=')."""
+            ps = [(f.start, f.end, repl(f), False) for f in by_node.get(n, ()) if lo <= f.start and f.end <= hi]
             for c in kids.get(n, ()):
                 if c.start < lo or c.end > hi:
                     continue
                 inner = pieces(c, 0, len(c.text))
                 if c.enc is None:
-                    ps.append((c.start, c.end, encode_block(c, _apply(c.text, inner))))
+                    ps.append((c.start, c.end, encode_block(c, _apply(c.text, inner)), True))
                 elif c.codec == "yaml_scalar" and c.style["style"] == "plain":
-                    ps.append((c.start, c.end, encode_yaml_plain(c, _apply(c.text, inner))))
+                    ps.append((c.start, c.end, encode_yaml_plain(c, _apply(c.text, inner)), True))
                 else:
-                    ps += [(c.start + a, c.start + b, encode_piece(c, t)) for (s, e, t) in inner for a, b in [c.enc_span(s, e)]]
+                    ps += [(c.start + a, c.start + b, encode_piece(c, t, (s, e) if whole else None), whole)
+                           for (s, e, t, whole) in inner for a, b in [c.enc_span(s, e)]]
             return ps
 
-        return _apply(node.text[lo:hi], [(s - lo, e - lo, t) for s, e, t in pieces(node, lo, hi)])
+        return _apply(node.text[lo:hi], [(s - lo, e - lo, t) for s, e, t, _ in pieces(node, lo, hi)])
 
     # --- S1 residual check and optional localization ---
 

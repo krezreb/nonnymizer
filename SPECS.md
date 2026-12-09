@@ -351,7 +351,7 @@ Extension points, not initial requirements: hex, quoted-printable, JWT (three Ba
 
 Only nodes that contain an edit are re-encoded. Nodes without edits keep their original bytes, so false-positive decodes cannot alter the output.
 
-- **Segment codecs**: encode only the replacement value and splice it into the parent at the encoded segment of the original PII span. A character of the replacement is encoded the same way as that character, or a character of the same class, was encoded in the original region; otherwise the codec default applies. Everything outside the span stays byte-for-byte identical.
+- **Segment codecs**: encode only the replacement value and splice it into the parent at the encoded segment of the original PII span. A character of the replacement is encoded the same way as that character, or a character of the same class, was encoded in the original region; otherwise the codec default applies. A re-encoded block child (a Base64 token in a URL) is spliced the same way, but each character is first encoded as it was inside the span it replaces, so Base64 padding written `%3D` stays `%3D` even where the region also has a literal `=`. Everything outside the span stays byte-for-byte identical.
 - **Block codecs**: re-encode the whole edited node with the captured style. For Base64, re-wrap at the captured line width; the parent container (for example the YAML codec) re-applies indentation.
 - **Containers**: apply edits to literals in place with format-correct escaping. Parse the edited document again and verify that structure and unrelated content are unchanged.
 - Apply edits from the innermost level outward and, within a node, from the last span to the first, so earlier offsets stay valid.

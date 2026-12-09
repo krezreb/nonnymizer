@@ -1044,8 +1044,10 @@ fn seen(tree: &Tree, n: usize) -> &HashMap<char, String> {
     })
 }
 
-/// Encode `text` for insertion into a segment-mapped region, imitating the original encoding.
-pub fn encode_piece(tree: &Tree, n: usize, text: &str) -> Result<String, EncodeError> {
+/// Encode `text` for insertion into a segment-mapped region, imitating the original encoding. With `span`, the
+/// decoded byte range that `text` re-encodes (a Base64 block), a character is first encoded as it was inside that
+/// range: Base64 padding in a URL stays %3D even where the region also has a literal '=' separator.
+pub fn encode_piece(tree: &Tree, n: usize, text: &str, span: Option<(usize, usize)>) -> Result<String, EncodeError> {
     let node = &tree.nodes[n];
     match node.codec {
         Codec::YamlScalar => return crate::yaml::encode_piece(&node.style, text),
@@ -1058,9 +1060,19 @@ pub fn encode_piece(tree: &Tree, n: usize, text: &str) -> Result<String, EncodeE
         _ => {}
     }
     let seen = seen(tree, n);
+    let mut local: HashMap<char, &str> = HashMap::new();
+    if let Some((s, e)) = span {
+        let raw = &tree.nodes[node.parent.unwrap()].text[node.start..node.end];
+        let m = node.map.as_ref().unwrap();
+        for k in m.idx(s).unwrap()..m.idx(e).unwrap() {
+            let c = node.text[m.dpos[k]..].chars().next().unwrap();
+            local.entry(c).or_insert(&raw[m.rstart[k]..m.rstart[k + 1]]);
+        }
+    }
     let mut out = String::new();
     for c in text.chars() {
-        match seen.get(&c).filter(|s| !s.is_empty()) {
+        let got = local.get(&c).copied().filter(|s| !s.is_empty());
+        match got.or_else(|| seen.get(&c).map(String::as_str).filter(|s| !s.is_empty())) {
             Some(s) => out.push_str(s),
             None => match node.codec {
                 Codec::SqlString => encode_sql_char(c, &node.style, &mut out),

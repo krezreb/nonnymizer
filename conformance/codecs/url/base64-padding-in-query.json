@@ -1,0 +1,43 @@
+{
+  "format": "text",
+  "input": "GET /cb?next=%2Fhome&state=eyJ1c2VyIjoiYm9iQGV4YW1wbGUub3JnIn0%3D\n",
+  "findings": [
+    {
+      "category": "email",
+      "level": 3,
+      "source": [
+        27,
+        65
+      ],
+      "path": [
+        {
+          "codec": "url",
+          "range": [
+            4,
+            65
+          ]
+        },
+        {
+          "codec": "base64",
+          "range": [
+            21,
+            57
+          ]
+        },
+        {
+          "codec": "json_string",
+          "range": [
+            9,
+            24
+          ],
+          "at": "/user"
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    }
+  ],
+  "masked": "GET /cb?next=%2Fhome&state=eyJ1c2VyIjoiX19FTUFJTF9BRERSRVNTX18ifQ%3D%3D\n"
+}

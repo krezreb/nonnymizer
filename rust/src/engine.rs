@@ -760,7 +760,7 @@ impl Engine {
             if node.codec == Codec::YamlScalar && node.style.ystyle == 'p' {
                 break;
             }
-            t = encode_piece(tree, n, &t)?;
+            t = encode_piece(tree, n, &t, None)?;
             n = p;
         }
         Ok(())
@@ -784,8 +784,15 @@ impl Engine {
                 n = tree.nodes[i].parent;
             }
         }
-        fn pieces(tree: &Tree, n: usize, lo: usize, hi: usize, findings: &[(Finding, String)], by_node: &HashMap<usize, Vec<usize>>, kids: &HashMap<usize, Vec<usize>>) -> Result<Vec<(usize, usize, String)>, EncodeError> {
-            let mut ps: Vec<(usize, usize, String)> = by_node.get(&n).into_iter().flatten().map(|&k| &findings[k]).filter(|(f, _)| lo <= f.start && f.end <= hi).map(|(f, t)| (f.start, f.end, t.clone())).collect();
+        // Edits (start, end, text, whole) in node coordinates. A replacement value is encoded as the region
+        // encodes each character; a `whole` piece, a re-encoded Base64 block or plain scalar, as the span it
+        // replaces did (Base64 padding in a URL stays %3D next to a literal '=').
+        type Pieces = Vec<(usize, usize, String, bool)>;
+        fn strip(ps: Pieces) -> Vec<(usize, usize, String)> {
+            ps.into_iter().map(|(s, e, t, _)| (s, e, t)).collect()
+        }
+        fn pieces(tree: &Tree, n: usize, lo: usize, hi: usize, findings: &[(Finding, String)], by_node: &HashMap<usize, Vec<usize>>, kids: &HashMap<usize, Vec<usize>>) -> Result<Pieces, EncodeError> {
+            let mut ps: Pieces = by_node.get(&n).into_iter().flatten().map(|&k| &findings[k]).filter(|(f, _)| lo <= f.start && f.end <= hi).map(|(f, t)| (f.start, f.end, t.clone(), false)).collect();
             for &c in kids.get(&n).into_iter().flatten() {
                 let ch = &tree.nodes[c];
                 if ch.start < lo || ch.end > hi {
@@ -793,20 +800,20 @@ impl Engine {
                 }
                 let inner = pieces(tree, c, 0, ch.text.len(), findings, by_node, kids)?;
                 if ch.map.is_none() {
-                    ps.push((ch.start, ch.end, crate::layers::b64_encode(&apply(&ch.text, inner), &ch.style)));
+                    ps.push((ch.start, ch.end, crate::layers::b64_encode(&apply(&ch.text, strip(inner)), &ch.style), true));
                 } else if ch.codec == Codec::YamlScalar && ch.style.ystyle == 'p' {
-                    ps.push((ch.start, ch.end, yaml::encode_plain(&ch.style, &apply(&ch.text, inner))));
+                    ps.push((ch.start, ch.end, yaml::encode_plain(&ch.style, &apply(&ch.text, strip(inner))), true));
                 } else {
-                    for (s, e, t) in inner {
+                    for (s, e, t, whole) in inner {
                         let (a, b) = ch.enc_span(s, e);
-                        ps.push((ch.start + a, ch.start + b, encode_piece(tree, c, &t)?));
+                        ps.push((ch.start + a, ch.start + b, encode_piece(tree, c, &t, whole.then_some((s, e)))?, whole));
                     }
                 }
             }
             Ok(ps)
         }
         let ps = pieces(tree, node, lo, hi, findings, &by_node, &kids)?;
-        Ok(apply(&tree.nodes[node].text[lo..hi], ps.into_iter().map(|(s, e, t)| (s - lo, e - lo, t)).collect()))
+        Ok(apply(&tree.nodes[node].text[lo..hi], ps.into_iter().map(|(s, e, t, _)| (s - lo, e - lo, t)).collect()))
     }
 
     // --- reports ---
