@@ -6,7 +6,7 @@ import customer from './examples/customer.json?raw'
 import billing from './examples/billing.yaml?raw'
 import shop from './examples/shop.sql?raw'
 
-// Invented data, one example per format; shop.sql is a MySQL dump.
+// Invented data, one example per format; shop.sql is a MySQL dump. The example buttons change the text only.
 const EXAMPLES = { text: logs, jsonl: events, json: customer, yaml: billing, sql: shop }
 const FORMATS = [['text', 'Text and logs'], ['jsonl', 'JSON Lines'], ['json', 'JSON'], ['yaml', 'YAML'], ['sql', 'SQL']]
 const DIALECTS = ['ansi', 'postgres', 'mysql', 'sqlite']
@@ -52,12 +52,6 @@ const alerts = computed(() => {
 })
 
 watch([text, opts], () => { clearTimeout(timer); timer = setTimeout(run, 150) }, { immediate: true })
-function loadExample() {
-  text.value = EXAMPLES[opts.format]
-  if (opts.format === 'sql') opts.sql_dialect = 'mysql'
-}
-// Switching format swaps in that format's example, unless the text is the user's own.
-watch(() => opts.format, () => { if (Object.values(EXAMPLES).includes(text.value)) loadExample() })
 // The case each model scored best with in bench/names (see README, Person names); as written for models not measured.
 watch(() => opts.ner, (m) => { opts.ner_case = m.includes('_trf') ? 'title' : m.includes('_md') ? 'lower' : 'none' })
 
@@ -136,12 +130,14 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
     <aside class="side">
       <fieldset>
         <legend>Format</legend>
-        <label v-for="[v, l] in FORMATS" :key="v" class="opt"><input type="radio" v-model="opts.format" :value="v" />{{ l }}</label>
+        <div v-for="[v, l] in FORMATS" :key="v" class="fmt">
+          <label class="opt"><input type="radio" v-model="opts.format" :value="v" />{{ l }}</label>
+          <button class="example" @click="text = EXAMPLES[v]" :disabled="text === EXAMPLES[v]"
+                  :aria-label="`Replace the text with the ${l} example`">example</button>
+        </div>
         <label v-if="opts.format === 'sql'" class="sub">Dialect
           <select v-model="opts.sql_dialect"><option v-for="d in DIALECTS" :key="d">{{ d }}</option></select>
-        </label>
-        <button class="ghost example" @click="loadExample" :disabled="text === EXAMPLES[opts.format]">Load example</button>
-      </fieldset>
+        </label>      </fieldset>
       <fieldset>
         <legend>Replace with</legend>
         <label v-for="[v, l] in REPLACE" :key="v" class="opt"><input type="radio" v-model="opts.replace" :value="v" />{{ l }}</label>
@@ -271,7 +267,10 @@ h2 { margin: 0; font-size: 15px; }
 .ghost { margin-left: auto; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); cursor: pointer; font-size: 13px; }
 .ghost:hover:not(:disabled) { border-color: var(--slate); }
 .ghost:disabled { color: var(--slate); cursor: default; opacity: 0.6; }
-.ghost.example { display: block; margin: 8px 0 0; }
+.fmt { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.example { padding: 0 2px; border: 0; background: none; color: var(--stamp); font-size: 12px; cursor: pointer; }
+.example:hover:not(:disabled) { text-decoration: underline; }
+.example:disabled { color: var(--slate); cursor: default; }
 
 .pane { position: relative; flex: 1; min-height: 240px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); overflow: hidden; }
 .pane.masked { border-color: var(--stamp); box-shadow: inset 4px 0 0 var(--stamp); }
