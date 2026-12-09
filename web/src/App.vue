@@ -235,7 +235,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
     </aside>
   </main>
   <footer class="cli" aria-label="Command line">
-    <code>{{ command }}</code>
+    <code><template v-for="(w, i) in command.split(' ')" :key="i">{{ i ? ' ' : '' }}<span v-if="w.startsWith('--')" class="flag">{{ w }}</span><template v-else>{{ w }}</template></template></code>
     <button class="ghost" @click="copy(command, 'command')">{{ copied === 'command' ? 'Copied' : 'Copy command' }}</button>
   </footer>
 </template>
@@ -336,9 +336,14 @@ mark { color: inherit; border-radius: 2px; }
 .detail p { margin: 6px 0 0; color: var(--slate); }
 .regex { margin: 0; padding: 8px 10px; max-height: 140px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fog); border-radius: 6px; color: var(--ink); }
 
-.cli { display: flex; align-items: center; gap: 12px; padding: 7px 16px 7px 20px; border-top: 1px solid var(--rule); background: var(--paper); }
-.cli code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 13px/1.5 var(--mono); user-select: all; }
-.cli code::before { content: '$ '; color: var(--slate); user-select: none; }
+.cli { --gold: #e5b73b; display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 20px; background: #26292e; color: #e4e6ea; }
+.cli code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 700 13px/1.5 var(--mono); user-select: all; }
+.cli code::before { content: '$ '; color: #8a909a; user-select: none; }
+.cli .flag { color: var(--gold); }
+.cli ::selection { background: var(--gold); color: #26292e; }
+.cli .ghost { background: transparent; border-color: #4a4f58; color: inherit; }
+.cli .ghost:hover { border-color: var(--gold); color: var(--gold); }
+.cli :focus-visible { outline-color: var(--gold); }
 
 @media (max-width: 1000px) {
   #app { height: auto; }
