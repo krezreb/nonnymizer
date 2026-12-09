@@ -559,6 +559,17 @@ def test_ner_span_strips_whitespace():
     assert _strip(SimpleNamespace(text=" Ann", start_char=3, end_char=7)) == (4, 7)
 
 
+def test_web_examples_mask_cleanly():
+    """Each example text of the web UI masks in its own format, with findings and nothing left unresolved."""
+    sys.path.insert(0, str(ROOT / "web"))
+    from server import explore
+    for name, fmt in (("logs.txt", "text"), ("events.jsonl", "jsonl"), ("customer.json", "json"),
+                      ("billing.yaml", "yaml"), ("shop.sql", "sql")):
+        r = explore({"text": (ROOT / "web" / "src" / "examples" / name).read_text(), "format": fmt,
+                     "sql_dialect": "mysql", "credentials": True})
+        assert r["findings"] and not r["notes"] and not any(f["unresolved"] for f in r["findings"]), (name, r["notes"])
+
+
 def test_web_explore_indexed_placeholders():
     sys.path.insert(0, str(ROOT / "web"))
     from server import explore

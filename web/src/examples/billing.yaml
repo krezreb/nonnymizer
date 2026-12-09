@@ -1,0 +1,19 @@
+service: billing
+owner:
+  name: Dana Whitfield
+  email: dana.whitfield@example.com
+  phone: "+1 415 555 0134"
+database:
+  url: postgres://billing:s3cr3t-Pa55word@db.internal.example:5432/billing
+  password: 'correct-horse-battery-staple'
+api_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODIxIiwiZW1haWwiOiJlcmluLndhbHNoQGV4YW1wbGUuY29tIn0.Zm9yLWRlbW8tb25seS1ub3QtYS1yZWFsLXNpZw
+smtp:
+  from: Billing <billing@example.com>
+  relay: 192.0.2.25
+seed_admin: eyJhZG1pbiI6ImZyYW5rQGV4YW1wbGUub3JnIiwiaXAiOiIxOTguNTEuMTAwLjIwMCJ9
+escalation: >
+  Page ops-oncall@example.org, or call
+  +44 20 7946 0999 after 18:00.
+runbook: |
+  1. Check the queue for customer ssn 078-05-1120 cases.
+  2. Mail the summary to grace.hopper@example.net.

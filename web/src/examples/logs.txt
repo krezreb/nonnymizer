@@ -1,0 +1,5 @@
+2026-12-09 10:41:07 GET /login?user=alice%40example.com&next=%2Fbilling from 198.51.100.7
+2026-12-09 10:41:09 POST /api/profile {"email": "bob.martin@example.org", "phone": "+44 20 7946 0133", "dob": "1984-03-17"}
+2026-12-09 10:41:12 checkout card=4111 1111 1111 1111 iban=GB82 WEST 1234 5698 7654 32
+2026-12-09 10:41:15 X-Session: eyJ1c2VyIjoiY2Fyb2xAZXhhbXBsZS5uZXQiLCJpcCI6IjIwMy4wLjExMy45In0=
+2026-12-09 10:41:18 support note: Brent Lovelace called back about the refund for Martha Manley

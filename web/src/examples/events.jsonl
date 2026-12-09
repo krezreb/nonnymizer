@@ -1,0 +1,6 @@
+{"ts": "2026-12-09T10:41:07Z", "event": "login", "user": "alice@example.com", "ip": "198.51.100.7", "agent": "Mozilla/5.0 Chrome/129.0.0.0"}
+{"ts": "2026-12-09T10:41:09Z", "event": "profile_update", "changes": {"phone": "+44 20 7946 0133", "dob": "1984-03-17"}}
+{"ts": "2026-12-09T10:41:12Z", "event": "api_call", "url": "/v1/users?email=bob.martin%40example.org&ssn=123-45-6789"}
+{"ts": "2026-12-09T10:41:15Z", "event": "webhook", "payload": "eyJ1c2VyIjoiY2Fyb2xAZXhhbXBsZS5uZXQiLCJwbGFuIjoicHJvIn0="}
+{"ts": "2026-12-09T10:41:18Z", "event": "note", "text": "Brent Lovelace asked to close the account of Martha Manley"}
+{"ts": "2026-12-09T10:41:21Z", "event": "page_view", "html": "<a href=\"mailto:dave&#64;example.org\">Dave</a>"}

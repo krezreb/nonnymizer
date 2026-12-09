@@ -1,12 +1,13 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import logs from './examples/logs.txt?raw'
+import events from './examples/events.jsonl?raw'
+import customer from './examples/customer.json?raw'
+import billing from './examples/billing.yaml?raw'
+import shop from './examples/shop.sql?raw'
 
-const SAMPLE = `2026-12-09 10:41:07 GET /login?user=alice%40example.com&next=%2Fbilling from 198.51.100.7
-2026-12-09 10:41:09 POST /api/profile {"email": "bob.martin@example.org", "phone": "+44 20 7946 0133", "dob": "1984-03-17"}
-2026-12-09 10:41:12 checkout card=4111 1111 1111 1111 iban=GB82 WEST 1234 5698 7654 32
-2026-12-09 10:41:15 X-Session: eyJ1c2VyIjoiY2Fyb2xAZXhhbXBsZS5uZXQiLCJpcCI6IjIwMy4wLjExMy45In0=
-2026-12-09 10:41:18 support note: Brent Lovelace called back about the refund for Martha Manley
-`
+// Invented data, one example per format; shop.sql is a MySQL dump.
+const EXAMPLES = { text: logs, jsonl: events, json: customer, yaml: billing, sql: shop }
 const FORMATS = [['text', 'Text and logs'], ['jsonl', 'JSON Lines'], ['json', 'JSON'], ['yaml', 'YAML'], ['sql', 'SQL']]
 const DIALECTS = ['ansi', 'postgres', 'mysql', 'sqlite']
 const REPLACE = [['synthetic', 'Synthetic values'], ['placeholder', 'Placeholders'], ['indexed', 'Indexed placeholders'],
@@ -18,7 +19,7 @@ const COLORS = { email: '#f2c72e', ipv4: '#4fc3e6', ipv6: '#4fc3e6', phone_numbe
   payment_card: '#f59e4c', iban: '#f59e4c', ssn: '#b394f0', person_name: '#f59c9c', first_name: '#f59c9c',
   last_name: '#f59c9c', postal_address: '#7fd9be', credential: '#9aa8f5' }
 
-const text = ref(SAMPLE)
+const text = ref(EXAMPLES.text)
 const mode = ref('clear')
 const opts = reactive({ format: 'text', sql_dialect: 'mysql', replace: 'synthetic', credentials: false, mask_keys: false,
   locale: 'en', ner: '', ner_case: 'none' })
@@ -51,6 +52,12 @@ const alerts = computed(() => {
 })
 
 watch([text, opts], () => { clearTimeout(timer); timer = setTimeout(run, 150) }, { immediate: true })
+function loadExample() {
+  text.value = EXAMPLES[opts.format]
+  if (opts.format === 'sql') opts.sql_dialect = 'mysql'
+}
+// Switching format swaps in that format's example, unless the text is the user's own.
+watch(() => opts.format, () => { if (Object.values(EXAMPLES).includes(text.value)) loadExample() })
 // The case each model scored best with in bench/names (see README, Person names); as written for models not measured.
 watch(() => opts.ner, (m) => { opts.ner_case = m.includes('_trf') ? 'title' : m.includes('_md') ? 'lower' : 'none' })
 
@@ -133,6 +140,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
         <label v-if="opts.format === 'sql'" class="sub">Dialect
           <select v-model="opts.sql_dialect"><option v-for="d in DIALECTS" :key="d">{{ d }}</option></select>
         </label>
+        <button class="ghost example" @click="loadExample" :disabled="text === EXAMPLES[opts.format]">Load example</button>
       </fieldset>
       <fieldset>
         <legend>Replace with</legend>
@@ -262,6 +270,8 @@ h2 { margin: 0; font-size: 15px; }
 .count em { color: var(--alarm); font-style: normal; font-weight: 600; }
 .ghost { margin-left: auto; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); cursor: pointer; font-size: 13px; }
 .ghost:hover:not(:disabled) { border-color: var(--slate); }
+.ghost:disabled { color: var(--slate); cursor: default; opacity: 0.6; }
+.ghost.example { display: block; margin: 8px 0 0; }
 
 .pane { position: relative; flex: 1; min-height: 240px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); overflow: hidden; }
 .pane.masked { border-color: var(--stamp); box-shadow: inset 4px 0 0 var(--stamp); }
