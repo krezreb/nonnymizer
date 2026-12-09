@@ -107,6 +107,7 @@ nonny mask config.yaml --format yaml --output masked.yaml
 nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
 nonny mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
 nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ... instead of synthetic values
+nonny mask app.log --replace indexed         # __EMAIL_ADDRESS_1__, __EMAIL_ADDRESS_2__, ...: the same value keeps its number
 nonny mask app.log --replace hash            # __EMAIL_ADDRESS_blvdmq__, __FULL_NAME_e2g478__, ...
 ```
 
@@ -292,7 +293,7 @@ Each category has a synthetic template and a placeholder template in the catalog
 
 | Variable | Categories | Value |
 | - | - | - |
-| `{n}` | all, including placeholders (not hash) | 1, 2, 3, ... for each distinct original value |
+| `{n}` | all, including placeholders (not hash); `--replace indexed` appends `_{n}` to placeholders without it | 1, 2, 3, ... for each distinct original value |
 | `{hash}` | hash templates only, and required there | 6 characters `0-9a-z` from a keyed hash of the value; 7 or more if 6 would collide with another value's token |
 | `{local}`, `{domain}` | `email` | Parts of the original address |
 | `{o1}` … `{o4}` | `ipv4` | Octets of the original address |
@@ -405,7 +406,7 @@ python3 -m venv .venv
 | `cargo test --release --manifest-path rust/Cargo.toml` | Rust tests: the same conformance fixtures, catalog examples, regex conversion. |
 | `.venv/bin/nonny check` | The built-in catalog's examples. |
 | `.venv/bin/python tests/veil_eval.py [--catalog FILE] [--credentials] [--verbose]` | Coverage on the synthetic Veil corpus (`tests/data/veil/`): share of expected values found per category, and values wrongly masked. With `--credentials`, Veil's credential and secret labels are scored too. |
-| `.venv/bin/python tests/compare_impls.py [--scale 1.0] [--chunk-size 12k]` | Python and Rust parity and speed. Generates inputs for every format, runs both CLIs, and fails unless masked output and findings are identical. Build the Rust binary first. |
+| `.venv/bin/python tests/compare_impls.py [--scale 1.0] [--chunk-size 12k] [--replace synthetic]` | Python and Rust parity and speed. Generates inputs for every format, runs both CLIs, and fails unless masked output and findings are identical. Build the Rust binary first. |
 
 `conformance/` holds the cross-language fixtures: an input, its format, the expected findings, and the expected placeholder output. Add a fixture there when you fix a bug in a codec or format, and both test suites pick it up.
 

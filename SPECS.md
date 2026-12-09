@@ -392,7 +392,7 @@ Replacement output is parametrized by templates in the catalog's `replace` block
 }
 ```
 
-`--replace synthetic` (default) renders the synthetic template; `--replace placeholder` renders the placeholder template; `--replace hash` renders the hash template. A template is literal text with `{variable}` substitutions. Every template may use `{n}` (1, 2, 3, ... for each distinct original value). Synthetic templates may also use:
+`--replace synthetic` (default) renders the synthetic template; `--replace placeholder` renders the placeholder template; `--replace indexed` renders the placeholder template with `{n}`, adding it when the template has none (`__EMAIL_ADDRESS__` becomes `__EMAIL_ADDRESS_{n}__`, a template not ending in `__` gets `_{n}` at its end); `--replace hash` renders the hash template. A template is literal text with `{variable}` substitutions. Every template may use `{n}` (1, 2, 3, ... for each distinct original value). Synthetic templates may also use:
 
 | Category | Variables |
 | - | - |

@@ -261,6 +261,17 @@ def test_mask_keys():
     assert out == "user1@example.com: x\n"
 
 
+def test_indexed_placeholders():
+    """Same cases as indexed_placeholders in rust/tests/conformance.rs."""
+    src = "ann@example.com bob@example.org ann@example.com 198.51.100.7 password=hunter2hunter2\n"
+    out, _ = Engine(Catalog.load(credentials=True), config=Config(replace="indexed")).mask_text(src)
+    assert out == "__EMAIL_ADDRESS_1__ __EMAIL_ADDRESS_2__ __EMAIL_ADDRESS_1__ __IP4_ADDRESS_1__ password=__CREDENTIAL_1__\n", out
+    data = json.loads(Catalog.load().dumps())
+    data["replace"]["placeholder"].update(email="<mail {n}>", ipv4="[ip]")  # {n} kept as it is; added after the rest
+    out, _ = Engine(Catalog(data), config=Config(replace="indexed")).mask_text("ann@example.com 198.51.100.7")
+    assert out == "<mail 1> [ip]_1", out
+
+
 def test_replacement_templates():
     data = json.loads(Catalog.load().dumps())
     data["patterns"].append({"id": "last_name.unquoted", "category": "last_name", "regex": "surname=(?P<pii>\\p{Lu}\\p{Ll}+)",

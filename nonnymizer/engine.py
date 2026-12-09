@@ -32,7 +32,7 @@ class Config:
     max_depth: int = 4
     max_decoded_factor: int = 8  # decoded bytes per scan, as a multiple of the scanned text
     max_document: int = 256 << 20  # json and yaml are read whole
-    replace: str = "synthetic"  # or "placeholder", "hash"; "unmask" puts keymap tokens back (see unmasker)
+    replace: str = "synthetic"  # or "placeholder", "indexed", "hash"; "unmask" puts keymap tokens back (see unmasker)
     hash_key: str | None = None  # HMAC key for hash tokens; None: a random key for this run
     locale: str = "en"
     partial: bool = False
@@ -117,7 +117,8 @@ def _base36(x, size):
 class Replacer:
     """Consistent replacements per (mode, category, exact value) within one run, rendered from the catalog's templates.
     The mapping stays in memory. Synthetic values never repeat for different originals and avoid values seen in
-    the input; placeholders repeat unless their template numbers them with {n}. Hash tokens are keyed with
+    the input; placeholders repeat unless their template numbers them with {n}, which indexed mode adds to every
+    placeholder (__EMAIL_ADDRESS__ becomes __EMAIL_ADDRESS_1__, __EMAIL_ADDRESS_2__, ...). Hash tokens are keyed with
     hash_key, so they are stable across runs only with the same key; `owner` maps each token to its original
     (the keymap that unmask reads)."""
 
@@ -148,8 +149,10 @@ class Replacer:
             if new is None:
                 raise RuntimeError(f"hash {category} tokens collide")
             self.owner[new] = value
-        elif mode == "placeholder":
+        elif mode in ("placeholder", "indexed"):
             tpl = self.templates["placeholder"].get(category) or f"__{category.upper()}__"
+            if mode == "indexed" and "{n}" not in tpl:  # same in rust/src/engine.rs
+                tpl = f"{tpl[:-2]}_{{n}}__" if tpl.endswith("__") else f"{tpl}_{{n}}"
             if "{n}" not in tpl:
                 return tpl
             pool = ("placeholder", category, tpl)
@@ -625,7 +628,7 @@ class Engine:
     # --- rendering ---
 
     def _repl(self, mode):
-        """synthetic, placeholder and hash render the catalog's templates; unmask looks tokens up in the keymap;
+        """synthetic, placeholder, indexed and hash render the catalog's templates; unmask looks tokens up in the keymap;
         internal is the fixed [PII_X] marker S1 checks use."""
         if mode == "internal":
             return lambda f: placeholder(f.category)

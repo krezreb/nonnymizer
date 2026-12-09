@@ -13,7 +13,7 @@ const USAGE: &str = "usage: nonnyr {detect|mask|check} [input] [options]
 common:  --catalog FILE (repeatable)  --credentials  --format text|jsonl|sql|json|yaml  --encoding utf-8  --sql-dialect ansi|postgres|mysql|sqlite
          --chunk-size N[k|M]  --back-context N  --max-region N[k|M]  --max-depth N  --max-decoded N  --max-document N[k|M]
 detect:  --report FILE
-mask:    --output FILE  --report FILE  --replace synthetic|placeholder|hash  --locale en|fr|de  --partial  --mask-keys
+mask:    --output FILE  --report FILE  --replace synthetic|placeholder|indexed|hash  --locale en|fr|de  --partial  --mask-keys
          --hash-key KEY (or NONNY_HASH_KEY; default: the keymap's, else random)  --keymap FILE (hash tokens and originals, mode 0600)";
 
 fn err(msg: &str) {
@@ -89,6 +89,7 @@ fn config(a: &Args) -> Result<Config, String> {
     if let Some(v) = get("--replace") {
         c.replace = match v {
             "placeholder" => Replace::Placeholder,
+            "indexed" => Replace::Indexed,
             "synthetic" => Replace::Synthetic,
             "hash" => Replace::Hash,
             _ => return Err(format!("invalid --replace {v:?}")),

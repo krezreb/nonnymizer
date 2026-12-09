@@ -50,6 +50,7 @@ impl Default for Config {
 pub enum Replace {
     Synthetic,
     Placeholder,
+    Indexed, // placeholders numbered per value: __EMAIL_ADDRESS_1__, __EMAIL_ADDRESS_2__, ...
     Hash,
 }
 
@@ -208,8 +209,15 @@ impl Replacer {
         }
         let new = if mode == Replace::Hash {
             self.hash_token(category, value)?
-        } else if mode == Replace::Placeholder {
-            let tpl = self.placeholder_tpl(category);
+        } else if mode == Replace::Placeholder || mode == Replace::Indexed {
+            let mut tpl = self.placeholder_tpl(category);
+            if mode == Replace::Indexed && !tpl.contains("{n}") {
+                // same as the Python Replacer
+                tpl = match tpl.strip_suffix("__") {
+                    Some(t) => format!("{t}_{{n}}__"),
+                    None => format!("{tpl}_{{n}}"),
+                };
+            }
             if !tpl.contains("{n}") {
                 return Ok(tpl);
             }

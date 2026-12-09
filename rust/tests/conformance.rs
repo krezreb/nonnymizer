@@ -91,6 +91,24 @@ fn replacement_templates() {
     assert!(Catalog::from_str(&data.to_string()).err().unwrap().contains("unknown variable {local}"));
 }
 
+/// Same cases as test_indexed_placeholders in tests/test_nonnymizer.py.
+#[test]
+fn indexed_placeholders() {
+    let mask = |catalog: Catalog, text: &str| {
+        let mut out = vec![];
+        let cfg = Config { replace: Replace::Indexed, ..Config::default() };
+        Engine::new(catalog, cfg).mask(text.as_bytes(), &mut out, format_codec("text").unwrap(), false).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    let src = "ann@example.com bob@example.org ann@example.com 198.51.100.7 password=hunter2hunter2\n";
+    assert_eq!(mask(Catalog::load_all(&[], true).unwrap(), src),
+               "__EMAIL_ADDRESS_1__ __EMAIL_ADDRESS_2__ __EMAIL_ADDRESS_1__ __IP4_ADDRESS_1__ password=__CREDENTIAL_1__\n");
+    let mut data: Value = serde_json::from_str(nonnymizer::catalog::DEFAULT_CATALOG).unwrap();
+    data["replace"]["placeholder"]["email"] = "<mail {n}>".into();
+    data["replace"]["placeholder"]["ipv4"] = "[ip]".into();
+    assert_eq!(mask(Catalog::from_str(&data.to_string()).unwrap(), "ann@example.com 198.51.100.7"), "<mail 1> [ip]_1");
+}
+
 /// Same tokens as test_hash_tokens in tests/test_nonnymizer.py.
 #[test]
 fn hash_tokens() {

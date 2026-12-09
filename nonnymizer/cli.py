@@ -84,6 +84,7 @@ MASK_EPILOG = f"""examples:
   nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
   nonny mask dump.sql --format sql --sql-dialect mysql --output masked.sql --report findings.jsonl
   nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...
+  nonny mask app.log --replace indexed         # __EMAIL_ADDRESS_1__, __EMAIL_ADDRESS_2__, ... one number per value
   nonny mask app.log --ner en_core_web_md --ner-case lower   # also person names (spaCy)
   nonny mask app.log --replace hash --keymap map.json        # __FULL_NAME_e2g478__; undo with nonny unmask
 
@@ -258,8 +259,9 @@ def _parser():
     g.add_argument("--output", metavar="FILE",
                    help="write here instead of stdout (atomic; nothing is written if processing stops)")
     g.add_argument("--report", metavar="FILE", help="write JSON Lines findings here")
-    g.add_argument("--replace", default="synthetic", choices=["synthetic", "placeholder", "hash"],
+    g.add_argument("--replace", default="synthetic", choices=["synthetic", "placeholder", "indexed", "hash"],
                    help="synthetic: realistic fake values (default); placeholder: __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...; "
+                        "indexed: placeholders numbered per value, __EMAIL_ADDRESS_1__, __EMAIL_ADDRESS_2__, ...; "
                         "hash: __FULL_NAME_e2g478__, reversible with --keymap")
     g.add_argument("--locale", default="en", help="locale for synthetic names and addresses: en, fr, de (default: en)")
     g.add_argument("--partial", action="store_true", help="write output even when findings are unresolved")

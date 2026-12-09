@@ -1,10 +1,11 @@
 """Run the Python and Rust implementations on the same inputs: outputs must be identical; report timings.
 
     cargo build --release --manifest-path rust/Cargo.toml
-    python tests/compare_impls.py [--work DIR] [--scale 1.0] [--chunk-size 12k]
+    python tests/compare_impls.py [--work DIR] [--scale 1.0] [--chunk-size 12k] [--replace synthetic]
 
 Inputs are generated deterministically (plus the Veil corpus inputs). For each input both CLIs run `mask`
-(synthetic replacement) and `detect`; masked bytes must match exactly and detect findings must match as JSON.
+(synthetic replacement, or --replace) and `detect`; masked bytes must match exactly and detect findings must match
+as JSON.
 """
 
 import argparse
@@ -151,11 +152,11 @@ def run(cmd, inp, out):
     return p, dt
 
 
-def compare(name, path, fmt, extra, chunk):
+def compare(name, path, fmt, extra, chunk, replace="synthetic"):
     args = ["--format", fmt, "--chunk-size", chunk] + extra
     res = {}
     for impl, cmd in (("py", PY), ("rs", RS)):
-        p, dt = run(cmd + ["mask"] + args + ["--partial"], path, None)
+        p, dt = run(cmd + ["mask"] + args + ["--partial", "--replace", replace], path, None)
         d, _ = run(cmd + ["detect"] + args, path, None)
         findings = [json.loads(l) for l in d.stdout.decode().splitlines()]
         findings = [f for f in findings if f["type"] != "summary"]
@@ -187,6 +188,7 @@ def main():
     ap.add_argument("--work", default=str(ROOT / ".venv" / "compare"))
     ap.add_argument("--scale", type=float, default=1.0)
     ap.add_argument("--chunk-size", default="12k")
+    ap.add_argument("--replace", default="synthetic", help="mask --replace mode to compare (hash needs NONNY_HASH_KEY)")
     a = ap.parse_args()
     if not Path(RS[0]).exists():
         sys.exit("build the Rust binary first: cargo build --release --manifest-path rust/Cargo.toml")
@@ -212,7 +214,7 @@ def main():
     for name, fname, fmt, extra, text in inputs + veil:
         p = work / fname
         p.write_text(text, encoding="utf-8")
-        rows.append(compare(name, p, fmt, extra, a.chunk_size))
+        rows.append(compare(name, p, fmt, extra, a.chunk_size, a.replace))
     big = [x for x in rows if not x["name"].startswith("veil/")]
     small = [x for x in rows if x["name"].startswith("veil/")]
     print(f"{'input':14} {'MiB':>6} {'findings':>9} {'python s':>9} {'rust s':>8} {'speedup':>8} {'py MiB/s':>9} {'rs MiB/s':>9}  identical")
