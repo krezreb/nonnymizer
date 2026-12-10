@@ -338,7 +338,8 @@ mark { color: inherit; border-radius: 2px; }
 
 .cli { --gold: #e5b73b; display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 20px; background: #26292e; color: #e4e6ea; }
 .cli code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 700 13px/1.5 var(--mono); user-select: all; }
-.cli code::before { content: ''; display: inline-block; width: 0.6em; height: 1.15em; margin-right: 0.7em; vertical-align: -0.2em;
+.cli code::before { content: '\276F'; margin-right: 0.6em; color: var(--gold); }
+.cli code::after { content: ''; display: inline-block; width: 0.6em; height: 1.15em; margin-left: 0.15em; vertical-align: -0.2em;
   background: var(--gold); animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .cli .flag { color: var(--gold); }
@@ -355,6 +356,6 @@ mark { color: inherit; border-radius: 2px; }
   .findings { border-left: 0; border-top: 1px solid var(--rule); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .view mark, .cli code::before { animation: none; }
+  .view mark, .cli code::after { animation: none; }
 }
 </style>
