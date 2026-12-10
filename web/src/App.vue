@@ -134,9 +134,9 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
 <template>
   <header class="bar">
     <h1><b>nonny</b> explorer</h1>
-    <div class="toggle" role="radiogroup" aria-label="View">
-      <label :class="{ sel: mode === 'clear' }"><input type="radio" v-model="mode" value="clear" />Cleartext</label>
-      <label :class="{ sel: mode === 'masked' }"><input type="radio" v-model="mode" value="masked" />Masked</label>
+    <div class="cli" role="group" aria-label="Command line">
+      <code><template v-for="(w, i) in command.split(' ')" :key="i">{{ i ? ' ' : '' }}<span v-if="w.startsWith('--')" class="flag">{{ w }}</span><template v-else>{{ w }}</template></template></code>
+      <button class="ghost" @click="copy(command, 'command')">{{ copied === 'command' ? 'Copied' : 'Copy command' }}</button>
     </div>
   </header>
   <div class="alerts" role="alert" v-if="error || alerts.length">
@@ -186,6 +186,10 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       <div class="head">
         <h2>{{ mode === 'clear' ? 'Your text' : 'Masked output' }}</h2>
         <span class="hint" v-if="mode === 'masked'">Read only. Paste to replace the text.</span>
+        <div class="toggle" role="radiogroup" aria-label="View">
+          <label :class="{ sel: mode === 'clear' }"><input type="radio" v-model="mode" value="clear" />Cleartext</label>
+          <label :class="{ sel: mode === 'masked' }"><input type="radio" v-model="mode" value="masked" />Masked</label>
+        </div>
         <button class="ghost" @click="copy(mode === 'clear' ? text : output, 'text')" :disabled="!text">{{ copied === 'text' ? 'Copied' : mode === 'clear' ? 'Copy text' : 'Copy masked' }}</button>
       </div>
       <div class="pane" :class="mode">
@@ -234,10 +238,6 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       </div>
     </aside>
   </main>
-  <footer class="cli" aria-label="Command line">
-    <code><template v-for="(w, i) in command.split(' ')" :key="i">{{ i ? ' ' : '' }}<span v-if="w.startsWith('--')" class="flag">{{ w }}</span><template v-else>{{ w }}</template></template></code>
-    <button class="ghost" @click="copy(command, 'command')">{{ copied === 'command' ? 'Copied' : 'Copy command' }}</button>
-  </footer>
 </template>
 
 <style>
@@ -261,12 +261,13 @@ button, select, input { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
 code, pre { font-family: var(--mono); }
 
-.bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px; border-bottom: 1px solid var(--rule); background: var(--paper); }
-.bar h1 { margin: 0; font-size: 18px; font-weight: 400; color: var(--slate); letter-spacing: -0.01em; }
+.bar { display: flex; align-items: center; gap: 24px; padding: 10px 20px; border-bottom: 1px solid var(--rule); background: var(--paper); }
+.bar h1 { flex: none; margin: 0; font-size: 18px; font-weight: 400; color: var(--slate); letter-spacing: -0.01em; }
 .bar h1 b { color: var(--ink); font-weight: 700; }
 
-.toggle { display: flex; padding: 3px; border-radius: 8px; background: var(--fog); border: 1px solid var(--rule); }
-.toggle label { position: relative; padding: 5px 18px; border-radius: 6px; cursor: pointer; color: var(--slate); font-weight: 600; }
+.toggle { display: flex; margin-left: auto; padding: 2px; border-radius: 8px; background: var(--fog); border: 1px solid var(--rule); }
+.toggle label { position: relative; padding: 2px 14px; border-radius: 6px; cursor: pointer; color: var(--slate); font-size: 13px; font-weight: 600; }
+.toggle + .ghost { margin-left: 0; }
 .toggle input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
 .toggle label:has(:focus-visible) { outline: 2px solid var(--stamp); outline-offset: 1px; }
 .toggle .sel { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(24, 32, 45, 0.15); }
@@ -282,7 +283,7 @@ legend { padding: 0; margin-bottom: 6px; font-weight: 700; font-size: 13px; colo
 .sub select { padding: 4px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
 
 .editor { display: flex; flex-direction: column; min-width: 0; padding: 12px 16px 16px; }
-.head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 h2 { margin: 0; font-size: 15px; }
 .hint, .count { font-size: 13px; color: var(--slate); }
 .count em { color: var(--alarm); font-style: normal; font-weight: 600; }
@@ -336,7 +337,7 @@ mark { color: inherit; border-radius: 2px; }
 .detail p { margin: 6px 0 0; color: var(--slate); }
 .regex { margin: 0; padding: 8px 10px; max-height: 140px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fog); border-radius: 6px; color: var(--ink); }
 
-.cli { --gold: #e5b73b; display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 20px; background: #26292e; color: #e4e6ea; }
+.cli { --gold: #e5b73b; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 5px 6px 5px 14px; border-radius: 8px; background: #26292e; color: #e4e6ea; }
 .cli code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 700 13px/1.5 var(--mono); user-select: all; }
 .cli code::before { content: '\276F'; margin-right: 0.6em; color: var(--gold); }
 .cli code::after { content: ''; display: inline-block; width: 0.6em; height: 1.15em; margin-left: 0.15em; vertical-align: -0.2em;
