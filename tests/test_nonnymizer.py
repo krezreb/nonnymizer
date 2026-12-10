@@ -590,14 +590,17 @@ def test_ner_span_strips_whitespace():
 
 
 def test_web_examples_mask_cleanly():
-    """Each example text of the web UI masks in its own format, with findings and nothing left unresolved."""
+    """Each example text of the web UI masks in its own format, with findings and nothing left unresolved, and the
+    listed values example (fuzzy, as its button sets it) finds something in each."""
     sys.path.insert(0, str(ROOT / "web"))
     from server import explore
+    examples = ROOT / "web" / "src" / "examples"
     for name, fmt in (("logs.txt", "text"), ("events.jsonl", "jsonl"), ("customer.json", "json"),
                       ("billing.yaml", "yaml"), ("shop.sql", "sql")):
-        r = explore({"text": (ROOT / "web" / "src" / "examples" / name).read_text(), "format": fmt,
-                     "sql_dialect": "mysql", "credentials": True})
+        r = explore({"text": (examples / name).read_text(), "format": fmt, "sql_dialect": "mysql", "credentials": True,
+                     "values": (examples / "values.yaml").read_text(), "values_match": "fuzzy"})
         assert r["findings"] and not r["notes"] and not any(f["unresolved"] for f in r["findings"]), (name, r["notes"])
+        assert any(f["pattern"] == "values" for f in r["findings"]), name
 
 
 def test_web_explore_indexed_placeholders():

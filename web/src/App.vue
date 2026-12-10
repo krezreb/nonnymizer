@@ -5,6 +5,7 @@ import events from './examples/events.jsonl?raw'
 import customer from './examples/customer.json?raw'
 import billing from './examples/billing.yaml?raw'
 import shop from './examples/shop.sql?raw'
+import listedExample from './examples/values.yaml?raw'
 
 // Invented data, one example per format; shop.sql is a MySQL dump.
 const EXAMPLES = { text: logs, jsonl: events, json: customer, yaml: billing, sql: shop }
@@ -186,7 +187,10 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
         <p v-else-if="models" class="note">To find names, run the server with a Python that has spaCy and a model. See Web UI in the README.</p>
       </fieldset>
       <fieldset class="listed">
-        <legend>Listed values</legend>
+        <legend class="fmt">Listed values
+          <button class="example" @click="opts.values = listedExample; opts.values_match = 'fuzzy'"
+                  :disabled="opts.values === listedExample && opts.values_match === 'fuzzy'" aria-label="Load the listed values example">example</button>
+        </legend>
         <textarea v-model="opts.values" spellcheck="false" rows="5" aria-label="Values to mask, by category, in YAML or JSON"
                   placeholder="person_name:&#10;  - Jane Doe&#10;postal_address:&#10;  - 12 rue Jean Dupont, Paris"></textarea>
         <template v-if="opts.values.trim()">
@@ -317,7 +321,8 @@ h2 { margin: 0; font-size: 15px; }
 .ghost:hover:not(:disabled) { border-color: var(--slate); }
 .ghost:disabled { color: var(--slate); cursor: default; opacity: 0.6; }
 .fmt { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.example { flex: none; padding: 1px 9px; border: 1px solid color-mix(in srgb, var(--stamp) 35%, var(--paper)); border-radius: 999px;
+legend.fmt { width: 100%; }
+.example { flex: none; padding: 1px 9px; font-weight: 400; border: 1px solid color-mix(in srgb, var(--stamp) 35%, var(--paper)); border-radius: 999px;
   background: color-mix(in srgb, var(--stamp) 8%, var(--paper)); color: var(--stamp); font-size: 12px; line-height: 1.4; cursor: pointer; }
 .example:hover:not(:disabled) { background: var(--stamp); border-color: var(--stamp); color: #fff; }
 .example:disabled { background: var(--fog); border-color: var(--rule); color: var(--slate); cursor: default; }
