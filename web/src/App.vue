@@ -216,12 +216,22 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
           <textarea v-model="opts.values" spellcheck="false" rows="5" aria-label="Values to mask, by category, in YAML or JSON"
                     placeholder="person_name:&#10;  - Jane Doe&#10;postal_address:&#10;  - 12 rue Jean Dupont, Paris"></textarea>
           <template v-if="opts.values.trim()">
-            <label class="sub">Match
-              <select v-model="opts.values_match" title="Fuzzy ignores case, accents, whitespace, line breaks and commas"><option value="exact">Exact</option><option value="fuzzy">Fuzzy</option></select>
-            </label>
-            <label class="sub">Mask
-              <select v-model="opts.values_mode"><option value="atop">With the catalog</option><option value="only">Only these</option></select>
-            </label>
+            <div class="sub">
+              <span><label for="values-match">Match</label>
+                <button type="button" class="info" aria-label="About matching" aria-describedby="match-info">i</button>
+                <span class="bubble" id="match-info" role="tooltip">Exact finds a value only as written. Fuzzy ignores case,
+                  accents, whitespace, line breaks and commas, so "lea dubois" also finds "Léa DUBOIS". Either way, a value
+                  matches whole words only.</span></span>
+              <select id="values-match" v-model="opts.values_match"><option value="exact">Exact</option><option value="fuzzy">Fuzzy</option></select>
+            </div>
+            <div class="sub">
+              <span><label for="values-mode">Mask</label>
+                <button type="button" class="info" aria-label="About what to mask" aria-describedby="mode-info">i</button>
+                <span class="bubble" id="mode-info" role="tooltip">With the catalog masks your values as well as the emails,
+                  cards, IP addresses and other PII that the catalog and the NER model find. Only these masks your values and
+                  nothing else: catalog patterns, credentials and the NER model are skipped.</span></span>
+              <select id="values-mode" v-model="opts.values_mode"><option value="atop">With the catalog</option><option value="only">Only these</option></select>
+            </div>
           </template>
         </fieldset>
       </details>
@@ -329,7 +339,7 @@ fieldset { min-width: 0; border: 0; padding: 0; margin: 0 0 20px; }
 legend { padding: 0; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: var(--slate); }
 .opt { display: flex; gap: 8px; align-items: center; padding: 3px 0; cursor: pointer; }
 .opt input { accent-color: var(--stamp); margin: 0; }
-.sub { display: grid; gap: 2px; margin-top: 8px; font-size: 13px; color: var(--slate); }
+.sub { position: relative; display: grid; gap: 2px; margin-top: 8px; font-size: 13px; color: var(--slate); }
 .sub select { padding: 4px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
 fieldset:disabled, .opt:has(:disabled) { opacity: 0.5; }
 .advanced summary { margin-bottom: 12px; font-size: 13px; font-weight: 700; color: var(--slate); cursor: pointer; }
@@ -340,6 +350,7 @@ fieldset:disabled, .opt:has(:disabled) { opacity: 0.5; }
 .bubble { display: none; position: absolute; top: 22px; left: 0; right: 0; z-index: 5; padding: 8px 10px; border-radius: 6px;
   background: #26292e; color: #e4e6ea; font-size: 12px; font-weight: 400; line-height: 1.45; box-shadow: 0 4px 12px rgba(24, 32, 45, 0.25); }
 .info:hover + .bubble, .info:focus + .bubble { display: block; }
+.sub .bubble { top: auto; bottom: calc(100% + 4px); } /* last in the sidebar: open upward, not below the fold */
 .listed textarea { display: block; width: 100%; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper);
   font: 12px/1.5 var(--mono); resize: vertical; }
 
