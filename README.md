@@ -406,7 +406,7 @@ findings = list(engine.detect(io.BytesIO(b"mail bob@example.org"), "text"))
 
 ### Web UI
 
-`web/` is an exploratory web UI, after regex101: paste text, pick the format and options, and see every finding highlighted, with the pattern or model that found it. A switch flips the text between cleartext and masked; in the masked view, paste anywhere to replace the text. It runs the Python engine with `--partial`, so a finding that cannot be replaced is shown with the reason instead of stopping the output. Type [listed values](#listed-values) in YAML or JSON in the sidebar to try `--values`; the bar at the top shows the `nonny mask` command for the options you picked.
+`web/` is an exploratory web UI, after regex101: paste text, pick the format and options, and see every finding highlighted, with the pattern or model that found it. A switch flips the text between cleartext and masked; in the masked view, paste anywhere to replace the text. It runs the Python engine with `--partial`, so a finding that cannot be replaced is shown with the reason instead of stopping the output. Under Advanced options, pick the NER model for person names, and type custom values in YAML or JSON to try [`--values`](#listed-values). The bar at the top shows the `nonny mask` command for the options you picked. The browser remembers your settings in localStorage, but not the text or the custom values, which can hold PII: after a reload you get the example text of the saved format.
 
 Start it with `make up` (`docker compose up --build`) from the repository root, then open http://127.0.0.1:8765; Ctrl+C stops it:
 

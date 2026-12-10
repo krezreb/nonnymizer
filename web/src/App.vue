@@ -25,10 +25,20 @@ const COLORS = { email: '#f2c72e', ipv4: '#4fc3e6', ipv6: '#4fc3e6', phone_numbe
   payment_card: '#f59e4c', iban: '#f59e4c', ssn: '#b394f0', person_name: '#f59c9c', first_name: '#f59c9c',
   last_name: '#f59c9c', postal_address: '#7fd9be', credential: '#9aa8f5' }
 
-const text = ref(EXAMPLES.text)
-const mode = ref('clear')
 const opts = reactive({ format: 'text', sql_dialect: 'mysql', replace: 'synthetic', credentials: false, mask_keys: false,
   locale: 'en', ner: '', ner_case: 'none', values: '', values_mode: 'atop', values_match: 'exact' })
+// Settings persist in this browser. The text and the custom values do not: they hold PII, and localStorage keeps it on
+// disk in the clear. A reload shows the example of the saved format.
+const STORE = 'nonny-explorer'
+const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) ?? {} } catch { return {} } })()
+for (const [k, v] of Object.entries(saved.opts ?? {})) {
+  if (k in opts && k !== 'values' && typeof v === typeof opts[k]) opts[k] = v
+}
+const text = ref(EXAMPLES[opts.format] ?? EXAMPLES.text)
+const mode = ref(saved.mode === 'masked' ? 'masked' : 'clear')
+const advanced = ref(saved.advanced === true)
+watch([opts, mode, advanced], () => localStorage.setItem(STORE,
+  JSON.stringify({ opts: { ...opts, values: undefined }, mode: mode.value, advanced: advanced.value })))
 // Listed values alone: the engine skips the catalog's credential patterns and NER
 const onlyListed = computed(() => opts.values.trim() !== '' && opts.values_mode === 'only')
 const result = ref({ segments: [], findings: [], notes: [], warnings: [] })
@@ -132,7 +142,8 @@ function onPaste(e) {
 onMounted(async () => {
   window.addEventListener('paste', onPaste)
   models.value = await fetch('/api/ner').then((r) => r.json()).then((d) => d.models).catch(() => [])
-  opts.ner = models.value[0] || ''
+  const keep = saved.opts && (saved.opts.ner === '' || models.value.includes(saved.opts.ner))
+  if (!keep) opts.ner = models.value[0] || ''
 })
 onUnmounted(() => window.removeEventListener('paste', onPaste))
 </script>
@@ -174,34 +185,46 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
         <label class="opt"><input type="checkbox" v-model="opts.credentials" :disabled="onlyListed" />Credentials</label>
         <label class="opt"><input type="checkbox" v-model="opts.mask_keys" />PII in JSON and YAML keys</label>
       </fieldset>
-      <fieldset :disabled="onlyListed">
-        <legend>Person names</legend>
-        <template v-if="models?.length">
-          <label class="sub">Model
-            <select v-model="opts.ner"><option value="">Off</option><option v-for="m in models" :key="m">{{ m }}</option></select>
-          </label>
-          <label v-if="opts.ner" class="sub">Case the model sees
-            <select v-model="opts.ner_case"><option v-for="[v, l] in CASES" :key="v" :value="v">{{ l }}</option></select>
-          </label>
-        </template>
-        <p v-else-if="models" class="note">To find names, run the server with a Python that has spaCy and a model. See Web UI in the README.</p>
-      </fieldset>
-      <fieldset class="listed">
-        <legend class="fmt">Listed values
-          <button class="example" @click="opts.values = listedExample; opts.values_match = 'fuzzy'"
-                  :disabled="opts.values === listedExample && opts.values_match === 'fuzzy'" aria-label="Load the listed values example">example</button>
-        </legend>
-        <textarea v-model="opts.values" spellcheck="false" rows="5" aria-label="Values to mask, by category, in YAML or JSON"
-                  placeholder="person_name:&#10;  - Jane Doe&#10;postal_address:&#10;  - 12 rue Jean Dupont, Paris"></textarea>
-        <template v-if="opts.values.trim()">
-          <label class="sub">Match
-            <select v-model="opts.values_match" title="Fuzzy ignores case, accents, whitespace, line breaks and commas"><option value="exact">Exact</option><option value="fuzzy">Fuzzy</option></select>
-          </label>
-          <label class="sub">Mask
-            <select v-model="opts.values_mode"><option value="atop">With the catalog</option><option value="only">Only these</option></select>
-          </label>
-        </template>
-      </fieldset>
+      <details class="advanced" :open="advanced" @toggle="advanced = $event.target.open">
+        <summary>Advanced options</summary>
+        <fieldset :disabled="onlyListed">
+          <legend>NER model
+            <button type="button" class="info" aria-label="About the NER model" aria-describedby="ner-info">i</button>
+            <span class="bubble" id="ner-info" role="tooltip">Finds person names in free text with a spaCy model, as in
+              "Brent Lovelace called back". Without it, names are found only in named fields such as "first_name".</span>
+          </legend>
+          <template v-if="models?.length">
+            <label class="sub">
+              <select v-model="opts.ner" aria-label="NER model"><option value="">Off</option><option v-for="m in models" :key="m">{{ m }}</option></select>
+            </label>
+            <label v-if="opts.ner" class="sub">Case the model sees
+              <select v-model="opts.ner_case"><option v-for="[v, l] in CASES" :key="v" :value="v">{{ l }}</option></select>
+            </label>
+          </template>
+          <p v-else-if="models" class="note">To find names, run the server with a Python that has spaCy and a model. See Web UI in the README.</p>
+        </fieldset>
+        <fieldset class="listed">
+          <legend class="fmt">
+            <span>Custom values
+              <button type="button" class="info" aria-label="About custom values" aria-describedby="values-info">i</button>
+              <span class="bubble" id="values-info" role="tooltip">Specific values to mask, such as the names, addresses or IDs
+                of known customers, listed by category in YAML or JSON. They are found in every layer, encoded or not.</span>
+            </span>
+            <button class="example" @click="opts.values = listedExample; opts.values_match = 'fuzzy'"
+                    :disabled="opts.values === listedExample && opts.values_match === 'fuzzy'" aria-label="Load the custom values example">example</button>
+          </legend>
+          <textarea v-model="opts.values" spellcheck="false" rows="5" aria-label="Values to mask, by category, in YAML or JSON"
+                    placeholder="person_name:&#10;  - Jane Doe&#10;postal_address:&#10;  - 12 rue Jean Dupont, Paris"></textarea>
+          <template v-if="opts.values.trim()">
+            <label class="sub">Match
+              <select v-model="opts.values_match" title="Fuzzy ignores case, accents, whitespace, line breaks and commas"><option value="exact">Exact</option><option value="fuzzy">Fuzzy</option></select>
+            </label>
+            <label class="sub">Mask
+              <select v-model="opts.values_mode"><option value="atop">With the catalog</option><option value="only">Only these</option></select>
+            </label>
+          </template>
+        </fieldset>
+      </details>
     </aside>
 
     <section class="editor">
@@ -250,9 +273,9 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
             <p>The spaCy model tagged this as a person's name. No catalog pattern or validator is involved.</p>
           </template>
           <template v-else-if="detail.pattern === 'values'">
-            <h3>Listed value</h3>
-            <p>{{ opts.values_match === 'fuzzy' ? 'A value from your list, found ignoring case, accents, whitespace, line breaks and commas.'
-                  : 'A value from your list, found as written.' }}</p>
+            <h3>Custom value</h3>
+            <p>{{ opts.values_match === 'fuzzy' ? 'A value from your custom values, found ignoring case, accents, whitespace, line breaks and commas.'
+                  : 'A value from your custom values, found as written.' }}</p>
           </template>
           <template v-else>
             <h3>Pattern <code>{{ detail.pattern }}</code></h3>
@@ -300,7 +323,7 @@ code, pre { font-family: var(--mono); }
 .toggle .sel { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(24, 32, 45, 0.15); }
 .toggle .sel:last-child { background: var(--stamp); color: #fff; }
 
-.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr) 340px; }
+.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr) 340px; }
 .side { padding: 16px 18px; border-right: 1px solid var(--rule); overflow: auto; }
 fieldset { min-width: 0; border: 0; padding: 0; margin: 0 0 20px; }
 legend { padding: 0; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: var(--slate); }
@@ -309,6 +332,14 @@ legend { padding: 0; margin-bottom: 6px; font-weight: 700; font-size: 13px; colo
 .sub { display: grid; gap: 2px; margin-top: 8px; font-size: 13px; color: var(--slate); }
 .sub select { padding: 4px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
 fieldset:disabled, .opt:has(:disabled) { opacity: 0.5; }
+.advanced summary { margin-bottom: 12px; font-size: 13px; font-weight: 700; color: var(--slate); cursor: pointer; }
+.advanced fieldset { position: relative; }
+.info { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: 4px; vertical-align: 1px;
+  padding: 0; border: 1px solid currentColor; border-radius: 50%; background: none; font: italic 700 10px/1 Georgia, serif; cursor: help; }
+.info:hover, .info:focus-visible { color: var(--stamp); outline: none; }
+.bubble { display: none; position: absolute; top: 22px; left: 0; right: 0; z-index: 5; padding: 8px 10px; border-radius: 6px;
+  background: #26292e; color: #e4e6ea; font-size: 12px; font-weight: 400; line-height: 1.45; box-shadow: 0 4px 12px rgba(24, 32, 45, 0.25); }
+.info:hover + .bubble, .info:focus + .bubble { display: block; }
 .listed textarea { display: block; width: 100%; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper);
   font: 12px/1.5 var(--mono); resize: vertical; }
 
