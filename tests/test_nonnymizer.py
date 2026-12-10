@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from nonnymizer import Catalog, CatalogError, Config, Engine, KevClient, KevError  # noqa: E402
 from nonnymizer.cli import main  # noqa: E402
 from nonnymizer.train import Trainer, validate_amendment  # noqa: E402
+from nonnymizer.values import Values  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -259,6 +260,26 @@ def test_mask_keys():
     assert out == '{"user1@example.com": {"ip": "10.0.0.2"}}' and summary["status"] == "complete"
     out, _, _ = mask("bob@example.org: x\n", "yaml", mask_keys=True)
     assert out == "user1@example.com: x\n"
+
+
+def test_listed_values():
+    """Same cases as listed_values in rust/tests/conformance.rs: every form of a listed value found fuzzily gets the
+    replacement of the value as listed; only skips the catalog (and NER); invalid lists are refused."""
+    src = "john doe, JOHN\nDOE and John Doe; id 48213; ann@example.com\n"
+    vals = Values.parse("person_name: [John Doe]\ncustomer_id: [48213]\n", "fuzzy")
+    out, _ = Engine(Catalog.load(), config=Config(replace="indexed"), values=vals).mask_text(src)
+    assert out == "__FULL_NAME_1__, __FULL_NAME_1__ and __FULL_NAME_1__; id __CUSTOMER_ID_1__; __EMAIL_ADDRESS_1__\n", out
+    only = Values.parse('{"customer_id": ["48213"]}', "exact", "only")
+    out, _ = Engine(Catalog.load(), config=Config(replace="indexed"), ner=FakeNER("John Doe"), values=only).mask_text(src)
+    assert out == "john doe, JOHN\nDOE and John Doe; id __CUSTOMER_ID_1__; ann@example.com\n", out
+    for bad, err in (("[a]", "expected a mapping"), ("Person: [a]", "invalid category"), ("a: [x]\nb: [X]", "listed under both"),
+                     ("a: [' ,']", "is empty"), ("a: b", "expected a mapping"), ("a: [", "not valid YAML")):
+        try:
+            Values.parse(bad, "fuzzy")
+        except ValueError as e:
+            assert err in str(e), (bad, e)
+        else:
+            raise AssertionError(bad)
 
 
 def test_indexed_placeholders():
@@ -514,6 +535,13 @@ def test_cli_help(capsys=None):
         assert needle in out.getvalue(), argv
 
 
+def _fixture_values(fx):
+    """A fixture's listed values (conformance/values), or None."""
+    if "values" not in fx:
+        return None
+    return Values.parse(fx["values"], fx.get("values_match", "exact"), fx.get("values_mode", "atop"))
+
+
 def test_conformance_fixtures():
     files = sorted((ROOT / "conformance").rglob("*.json"))
     assert files
@@ -521,10 +549,11 @@ def test_conformance_fixtures():
         fx = json.loads(f.read_text())
         dialect = fx.get("sql_dialect")
         cat = Catalog.load(credentials=fx.get("credentials", False))
-        recs = list(Engine(cat, config=Config(sql_dialect=dialect)).detect(io.BytesIO(fx["input"].encode()), fx["format"]))
+        recs = list(Engine(cat, config=Config(sql_dialect=dialect), values=_fixture_values(fx)).detect(io.BytesIO(fx["input"].encode()), fx["format"]))
         got = [{k: r[k] for k in ("category", "level", "source", "path", "span")} for r in recs if r["type"] == "finding"]
         assert got == fx["findings"], (f.name, got)
-        out, _ = Engine(Catalog.load(credentials=fx.get("credentials", False)), config=Config(sql_dialect=dialect)).mask_text(fx["input"], fx["format"], replace="placeholder")
+        out, _ = Engine(Catalog.load(credentials=fx.get("credentials", False)), config=Config(sql_dialect=dialect),
+                        values=_fixture_values(fx)).mask_text(fx["input"], fx["format"], replace="placeholder")
         assert out == fx["masked"], (f.name, out)
 
 
@@ -536,7 +565,8 @@ def test_web_explore_segments():
     for f in sorted((ROOT / "conformance").rglob("*.json")):
         fx = json.loads(f.read_text())
         r = explore({"text": fx["input"], "format": fx["format"], "sql_dialect": fx.get("sql_dialect"),
-                     "credentials": fx.get("credentials", False), "replace": "placeholder"})
+                     "credentials": fx.get("credentials", False), "replace": "placeholder",
+                     **{k: fx[k] for k in ("values", "values_mode", "values_match") if k in fx}})
         marks = [s for s in r["segments"] if not isinstance(s, str)]
         assert "".join(s if isinstance(s, str) else s["clear"] for s in r["segments"]) == fx["input"], f.name
         assert "".join(s if isinstance(s, str) else s["masked"] for s in r["segments"]) == fx["masked"], f.name

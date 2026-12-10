@@ -3,6 +3,7 @@
 
 use crate::catalog::{Catalog, Templates};
 use crate::layers::{build, encode_piece, sql_skeleton, Codec, Dialect, EncodeError, Tree};
+use crate::values::Values;
 use crate::yaml;
 use hmac::{Hmac, Mac};
 use serde_json::{json, Map, Value};
@@ -79,7 +80,11 @@ pub struct Finding {
     pub src: (usize, usize),
     pub straddle: bool,
     pub covers: bool, // contains whole encoded regions and replaces them in one piece
+    pub listed: Option<usize>, // a listed value (--values): index into Values::listed; replaced as listed, whatever form it was found in
 }
+
+/// The pattern of a listed value's finding (reported as "values"); it wins ties with catalog patterns.
+pub const VALUES: usize = usize::MAX;
 
 #[derive(Clone, Debug)]
 pub struct Unresolved {
@@ -545,12 +550,13 @@ pub struct Engine {
     pub catalog: Catalog,
     pub config: Config,
     pub replacer: Replacer,
+    pub values: Option<Values>, // listed values to mask, as well as (atop) or instead of (only) the catalog's patterns
 }
 
 impl Engine {
     pub fn new(catalog: Catalog, config: Config) -> Engine {
         let replacer = Replacer::new(&config.locale, catalog.templates.clone(), config.hash_key.clone());
-        Engine { catalog, config, replacer }
+        Engine { catalog, config, replacer, values: None }
     }
 
     /// Build the encoding tree and resolve catalog findings.
@@ -561,14 +567,17 @@ impl Engine {
         let cat_index: HashMap<&str, usize> = self.catalog.categories.iter().enumerate().map(|(i, c)| (c.as_str(), i)).collect();
         let mut cands: Vec<Finding> = vec![];
         let mut spans = vec![];
+        let mut listed = vec![];
+        let only = self.values.as_ref().is_some_and(|v| v.only);
+        let patterns = if only { &[][..] } else { &self.catalog.patterns[..] };
         for n in tree.walk() {
             let text = &tree.nodes[n].text;
             let before = cands.len();
-            for (pi, p) in self.catalog.patterns.iter().enumerate() {
+            for (pi, p) in patterns.iter().enumerate() {
                 spans.clear();
                 p.find_iter(text, &mut spans);
                 for &(s, e) in &spans {
-                    cands.push(Finding { category: cat_index[p.category.as_str()], pattern: pi, node: n, start: s, end: e, src: (0, 0), straddle: false, covers: false });
+                    cands.push(Finding { category: cat_index[p.category.as_str()], pattern: pi, node: n, start: s, end: e, src: (0, 0), straddle: false, covers: false, listed: None });
                 }
             }
             if cands.len() > before {
@@ -582,13 +591,22 @@ impl Engine {
                     }
                 }
             }
+            if let Some(v) = &self.values {
+                // listed on purpose: the allowlist does not apply
+                listed.clear();
+                v.find(text, &mut listed);
+                for &(s, e, i) in &listed {
+                    cands.push(Finding { category: v.listed[i].0, pattern: VALUES, node: n, start: s, end: e, src: (0, 0), straddle: false, covers: false, listed: Some(i) });
+                }
+            }
         }
         for f in cands.iter_mut() {
             push_down(&tree, f);
         }
         let char_len = |f: &Finding| tree.nodes[f.node].text[f.start..f.end].chars().count();
         let mut order: Vec<usize> = (0..cands.len()).collect();
-        order.sort_by_key(|&i| (std::cmp::Reverse(char_len(&cands[i])), cands[i].pattern, cands[i].start));
+        let rank = |p: usize| p.wrapping_add(1); // VALUES (usize::MAX) first, then the catalog's order
+        order.sort_by_key(|&i| (std::cmp::Reverse(char_len(&cands[i])), rank(cands[i].pattern), cands[i].start));
         let mut groups: Vec<(usize, Vec<usize>)> = vec![];
         let mut gidx: HashMap<usize, usize> = HashMap::new();
         for i in order {
@@ -758,7 +776,11 @@ impl Engine {
 
     fn repl(&mut self, tree: &Tree, f: &Finding) -> Result<String, String> {
         let cat = self.catalog.categories[f.category].clone();
-        self.replacer.get(&cat, &tree.nodes[f.node].text[f.start..f.end], self.config.replace)
+        let value = match (f.listed, &self.values) {
+            (Some(i), Some(v)) => v.listed[i].1.as_str(),
+            _ => &tree.nodes[f.node].text[f.start..f.end],
+        };
+        self.replacer.get(&cat, value, self.config.replace)
     }
 
     fn check_encodable(tree: &Tree, f: &Finding, t: String) -> Result<(), EncodeError> {
@@ -850,7 +872,7 @@ impl Engine {
                 Value::Object(m)
             })
             .collect();
-        let pattern = self.catalog.patterns[f.pattern].id.clone();
+        let pattern = if f.pattern == VALUES { "values".to_string() } else { self.catalog.patterns[f.pattern].id.clone() };
         let (s, e) = if tree.nodes[f.node].parent.is_none() { (it.bytes_at(f.start), it.bytes_at(f.end)) } else { (f.start, f.end) };
         json!({"type": "finding", "category": self.catalog.categories[f.category], "pattern": pattern, "level": tree.nodes[f.node].level,
                "source": [it.bytes_at(f.src.0), it.bytes_at(f.src.1)], "path": path, "span": [s, e]})

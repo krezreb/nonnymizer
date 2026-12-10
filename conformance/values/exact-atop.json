@@ -1,0 +1,94 @@
+{
+  "format": "text",
+  "values": "person_name:\n  - Ann Smith\n  - Bo\n  - Jose\ncustomer_id:\n  - 48213\n",
+  "input": "Ann Smith (ann.smith@example.com, customer 48213) met Bo, not Bob or Ann Smithers; ANN SMITH stays.\nGET /u?name=Ann%20Smith&id=x48213 by Jose, not José\n",
+  "findings": [
+    {
+      "category": "person_name",
+      "level": 0,
+      "source": [
+        0,
+        9
+      ],
+      "path": [],
+      "span": [
+        0,
+        9
+      ]
+    },
+    {
+      "category": "email",
+      "level": 0,
+      "source": [
+        11,
+        32
+      ],
+      "path": [],
+      "span": [
+        11,
+        32
+      ]
+    },
+    {
+      "category": "customer_id",
+      "level": 0,
+      "source": [
+        43,
+        48
+      ],
+      "path": [],
+      "span": [
+        43,
+        48
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 0,
+      "source": [
+        54,
+        56
+      ],
+      "path": [],
+      "span": [
+        54,
+        56
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 1,
+      "source": [
+        112,
+        123
+      ],
+      "path": [
+        {
+          "codec": "url",
+          "range": [
+            104,
+            133
+          ]
+        }
+      ],
+      "span": [
+        8,
+        17
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 0,
+      "source": [
+        137,
+        141
+      ],
+      "path": [],
+      "span": [
+        137,
+        141
+      ]
+    }
+  ],
+  "masked": "__FULL_NAME__ (__EMAIL_ADDRESS__, customer __CUSTOMER_ID__) met __FULL_NAME__, not Bob or Ann Smithers; ANN SMITH stays.\nGET /u?name=__FULL_NAME__&id=x48213 by __FULL_NAME__, not José\n"
+}

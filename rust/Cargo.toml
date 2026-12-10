@@ -17,6 +17,7 @@ saphyr-parser = "0.4"
 hmac = "0.12"
 sha2 = "0.10"
 getrandom = "0.2"
+unicode-normalization = "0.1"
 
 [profile.release]
 codegen-units = 1

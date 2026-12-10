@@ -1,0 +1,74 @@
+{
+  "format": "text",
+  "values": "person_name: [İlkay Gündoğan, José María, ΣΟΦΙΑ]\n",
+  "values_match": "fuzzy",
+  "input": "ilkay gundogan; JOSE MARIA; José María; σοφια and Σοφία; xJosé María; José Marías\n",
+  "findings": [
+    {
+      "category": "person_name",
+      "level": 0,
+      "source": [
+        0,
+        14
+      ],
+      "path": [],
+      "span": [
+        0,
+        14
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 0,
+      "source": [
+        16,
+        26
+      ],
+      "path": [],
+      "span": [
+        16,
+        26
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 0,
+      "source": [
+        28,
+        42
+      ],
+      "path": [],
+      "span": [
+        28,
+        42
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 0,
+      "source": [
+        44,
+        54
+      ],
+      "path": [],
+      "span": [
+        44,
+        54
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 0,
+      "source": [
+        59,
+        69
+      ],
+      "path": [],
+      "span": [
+        59,
+        69
+      ]
+    }
+  ],
+  "masked": "__FULL_NAME__; __FULL_NAME__; __FULL_NAME__; __FULL_NAME__ and __FULL_NAME__; xJosé María; José Marías\n"
+}

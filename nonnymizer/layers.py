@@ -341,6 +341,13 @@ def _yaml_scalar(node, sn, flow, at, is_key):
     return mk(s, e, scan_only=True)
 
 
+def yaml_problem(e):
+    """Where and what of a YAMLError, without the input line PyYAML's message quotes: " at line 2, column 5: ..."."""
+    mark = getattr(e, "problem_mark", None)
+    where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+    return f"{where}: {getattr(e, 'problem', None) or type(e).__name__}"
+
+
 def detect_yaml(node):
     out, seen = [], set()
 
@@ -363,10 +370,8 @@ def detect_yaml(node):
 
     try:
         docs = list(yaml.compose_all(node.text, Loader=yaml.SafeLoader))
-    except yaml.YAMLError as e:  # PyYAML's message quotes the input line: keep only where and what
-        mark = getattr(e, "problem_mark", None)
-        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
-        raise ValueError(f"input is not valid YAML{where}: {getattr(e, 'problem', None) or type(e).__name__}") from None
+    except yaml.YAMLError as e:
+        raise ValueError(f"input is not valid YAML{yaml_problem(e)}") from None
     for d, doc in enumerate(docs):
         if doc is not None:
             walk(doc, f"/{d}" if d else "", False)

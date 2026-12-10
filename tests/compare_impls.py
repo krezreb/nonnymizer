@@ -2,6 +2,7 @@
 
     cargo build --release --manifest-path rust/Cargo.toml
     python tests/compare_impls.py [--work DIR] [--scale 1.0] [--chunk-size 12k] [--replace synthetic]
+        [--values FILE [--values-match exact|fuzzy] [--values-mode atop|only]]
 
 Inputs are generated deterministically (plus the Veil corpus inputs). For each input both CLIs run `mask`
 (synthetic replacement, or --replace) and `detect`; masked bytes must match exactly and detect findings must match
@@ -189,6 +190,9 @@ def main():
     ap.add_argument("--scale", type=float, default=1.0)
     ap.add_argument("--chunk-size", default="12k")
     ap.add_argument("--replace", default="synthetic", help="mask --replace mode to compare (hash needs NONNY_HASH_KEY)")
+    ap.add_argument("--values", metavar="FILE", help="also pass --values FILE (with --values-match and --values-mode)")
+    ap.add_argument("--values-match", default="exact")
+    ap.add_argument("--values-mode", default="atop")
     a = ap.parse_args()
     if not Path(RS[0]).exists():
         sys.exit("build the Rust binary first: cargo build --release --manifest-path rust/Cargo.toml")
@@ -210,11 +214,12 @@ def main():
         for c in json.loads(f.read_text())["cases"]:
             fmt = c.get("validate_format") if c.get("validate_format") in ("json", "yaml") else "text"
             veil.append((f"veil/{c['id']}", f"veil-{c['id']}.txt", fmt, [], c["input"]))
+    listed = ["--values", a.values, "--values-match", a.values_match, "--values-mode", a.values_mode] if a.values else []
     rows = []
     for name, fname, fmt, extra, text in inputs + veil:
         p = work / fname
         p.write_text(text, encoding="utf-8")
-        rows.append(compare(name, p, fmt, extra, a.chunk_size, a.replace))
+        rows.append(compare(name, p, fmt, extra + listed, a.chunk_size, a.replace))
     big = [x for x in rows if not x["name"].startswith("veil/")]
     small = [x for x in rows if x["name"].startswith("veil/")]
     print(f"{'input':14} {'MiB':>6} {'findings':>9} {'python s':>9} {'rust s':>8} {'speedup':>8} {'py MiB/s':>9} {'rs MiB/s':>9}  identical")

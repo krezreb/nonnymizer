@@ -109,6 +109,7 @@ nonny mask dump.sql --format sql --sql-dialect mysql --output masked.sql --repor
 nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ... instead of synthetic values
 nonny mask app.log --replace indexed         # __EMAIL_ADDRESS_1__, __EMAIL_ADDRESS_2__, ...: the same value keeps its number
 nonny mask app.log --replace hash            # __EMAIL_ADDRESS_blvdmq__, __FULL_NAME_e2g478__, ...
+nonny mask app.log --values people.yaml      # also these names and addresses; see Listed values
 ```
 
 - Replacements are consistent within a run: the same value always gets the same replacement, across chunks and encoding layers.
@@ -178,6 +179,34 @@ nonny mask app.log --ner en_core_web_trf --ner-case title     # more accurate, ~
 ```
 
 `--ner-case` changes the case of the text the model sees (offsets are kept): the models rely on capital letters, and the settings above scored best in `bench/names` (overlap F1 0.87 and 0.95 with the name lexicon, 0.76 and 0.93 without). The Rust CLI has no NER.
+
+### Listed values
+
+When you know which names, addresses or other values must not leave, list them by category in a YAML or JSON file and pass it with `--values` (detect, mask, reverse; Python and Rust):
+
+```yaml
+person_name:
+    - John doe
+    - Susanne Beachly
+
+postal_address:
+    - 12 rue jean dupont, 75000 Paris
+```
+
+```bash
+nonny mask app.log --values people.yaml                          # these values as well as what the catalog finds
+nonny mask app.log --values people.yaml --values-match fuzzy     # in any case, accents, spacing, line breaks and commas
+nonny mask app.log --values people.yaml --values-mode only       # these values alone: no catalog patterns, no NER
+```
+
+- `--values-mode atop` (default) masks the listed values as well as what the catalog (and `--ner`) finds. `only` masks the listed values alone.
+- `--values-match exact` (default) matches the value as written. `fuzzy` ignores case, accents, whitespace, line breaks and commas: `John doe` then also matches `JOHN DOE`, `john\ndoe` and `John, Doe`, and `12 rue jean dupont, 75000 Paris` matches `12 Rue Jean Dupont\n75000 PARIS`. Other punctuation counts: `Jean-Dupont` does not match `jean dupont`.
+- A value is found only as a whole word: `Ann` does not match inside `Joanne` or `Annabel`.
+- Values are searched in every decoded layer, like catalog patterns: inside URL encoding, JSON strings, Base64 and so on.
+- A listed value wins over a catalog match of the same length, and the allowlist does not apply to it. A longer catalog match that contains it (an email address with the name in it) still wins.
+- Every form of a value found fuzzily gets the same replacement, that of the value as listed (`john doe` and `JOHN DOE` both become the same synthetic name). With hash tokens, `nonny unmask` gives back the value as listed.
+- Categories are lower case words (`person_name`, `customer_id`). A category the catalog does not know uses `__CATEGORY__` placeholders (`__CUSTOMER_ID__`). Values are read as text, so `48213` or `2026-01-01` need no quotes.
+- Findings have the pattern `values` in detect reports.
 
 ### Train
 
@@ -377,7 +406,7 @@ findings = list(engine.detect(io.BytesIO(b"mail bob@example.org"), "text"))
 
 ### Web UI
 
-`web/` is an exploratory web UI, after regex101: paste text, pick the format and options, and see every finding highlighted, with the pattern or model that found it. A switch flips the text between cleartext and masked; in the masked view, paste anywhere to replace the text. It runs the Python engine with `--partial`, so a finding that cannot be replaced is shown with the reason instead of stopping the output.
+`web/` is an exploratory web UI, after regex101: paste text, pick the format and options, and see every finding highlighted, with the pattern or model that found it. A switch flips the text between cleartext and masked; in the masked view, paste anywhere to replace the text. It runs the Python engine with `--partial`, so a finding that cannot be replaced is shown with the reason instead of stopping the output. Type [listed values](#listed-values) in YAML or JSON in the sidebar to try `--values`; the bar at the top shows the `nonny mask` command for the options you picked.
 
 Start it with `make up` (`docker compose up --build`) from the repository root, then open http://127.0.0.1:8765; Ctrl+C stops it:
 
@@ -406,7 +435,7 @@ python3 -m venv .venv
 | `cargo test --release --manifest-path rust/Cargo.toml` | Rust tests: the same conformance fixtures, catalog examples, regex conversion. |
 | `.venv/bin/nonny check` | The built-in catalog's examples. |
 | `.venv/bin/python tests/veil_eval.py [--catalog FILE] [--credentials] [--verbose]` | Coverage on the synthetic Veil corpus (`tests/data/veil/`): share of expected values found per category, and values wrongly masked. With `--credentials`, Veil's credential and secret labels are scored too. |
-| `.venv/bin/python tests/compare_impls.py [--scale 1.0] [--chunk-size 12k] [--replace synthetic]` | Python and Rust parity and speed. Generates inputs for every format, runs both CLIs, and fails unless masked output and findings are identical. Build the Rust binary first. |
+| `.venv/bin/python tests/compare_impls.py [--scale 1.0] [--chunk-size 12k] [--replace synthetic] [--values FILE --values-match fuzzy --values-mode only]` | Python and Rust parity and speed. Generates inputs for every format, runs both CLIs, and fails unless masked output and findings are identical. Build the Rust binary first. |
 
 `conformance/` holds the cross-language fixtures: an input, its format, the expected findings, and the expected placeholder output. Add a fixture there when you fix a bug in a codec or format, and both test suites pick it up.
 

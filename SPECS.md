@@ -274,7 +274,8 @@ Every route sees decoded text: the encoding tree decodes each nested region into
 | Person names in a named field (`"first_name": "…"`, `"surname": "…"`, `"full_name": "…"`) | Catalog patterns (`first_name.field`, `last_name.field`, `person_name.field`). The value must be quoted, so that an unquoted `null` or number is never taken for a name. |
 | Postal addresses in a named field (`"address": "…"`, `"shipping_address": "…"`, `"street": "…"`) | Catalog pattern `postal_address.field`. The value must be quoted and contain a space, so that a host name or `ip:port` under an `address` key is not taken for a postal address. |
 | Person names anywhere else | The NER model (`--ner MODEL`, a spaCy model), PERSON entities as `person_name` findings with pattern `ner`. |
-| Postal addresses anywhere else | Not detected. |
+| Postal addresses anywhere else | Not detected, unless listed (`--values`). |
+| Values the user lists (`--values FILE`) | Exact or fuzzy search for each listed value, as findings of its category with pattern `values`. |
 
 NER rules:
 
@@ -285,6 +286,16 @@ NER rules:
 - `--ner-case lower|title` changes the case of the text the model sees, without changing any offset.
 - Train mode masks with the NER model when one is given, so that the LLM is asked only about PII that neither route finds. The S1 residual check masks NER findings too.
 - NER is Python only. Its output depends on the model and its version: pin both (`NER_MODEL`, `NER_MODEL_VERSION` in the Makefile). The conformance fixtures and the Python-Rust comparison run without NER.
+
+Listed values rules (`--values FILE`, both implementations):
+
+- The file is YAML or JSON (read as YAML): a mapping of category to a list of values. Every scalar is read as written (`48213` and `2026-01-01` are text). Categories match `[a-z][a-z0-9_]*`; one the catalog does not know is added to the categories, and its replacements fall back to `__CATEGORY__` placeholders. A value whose searched form is empty, or that is listed under two categories, fails the load.
+- `--values-mode atop` (default) adds the listed values to the catalog patterns and NER; `only` uses the listed values alone, without catalog patterns or NER. The allowlist does not apply to listed values.
+- `--values-match exact` (default) searches the value as listed. `fuzzy` searches both the value and the text in a folded form: each character in canonical decomposition, without marks (General_Category M), in lower case (full Unicode mapping, character by character), without White_Space characters and commas. A match must begin and end on whole characters of the original text.
+- A match is kept only if the characters just before and after it in the original text are not letters, digits or marks (General_Category L, N or M). At each position the longest listed value that is kept wins; the search goes on after it, or one character further if none is kept.
+- Listed values are searched in every node, like catalog patterns, and resolved with them: the longer match wins, and a listed value wins a tie. NER spans yield to them as to catalog matches.
+- A listed value's replacement is keyed on the value as listed, so every form found fuzzily gets the same replacement (and the keymap of hash tokens holds the value as listed).
+- `conformance/values/` holds fixtures with `values`, `values_match` and `values_mode`; `tests/compare_impls.py --values FILE` compares the implementations with a list.
 
 ## Codec catalog and nested encodings
 
@@ -482,7 +493,7 @@ nonny mask dump.sql --format sql --sql-dialect mysql --catalog patterns.json --o
 nonny mask events.jsonl --format jsonl --mask-keys > masked.jsonl
 ```
 
-Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`, `--hash-key`, `--keymap`. Unmask options: `--keymap` (required), `--output`. Reverse options: `--output`, `--report`, `--mask-keys`, `--hash-key`, `--keymap`, then `--` and the command. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. NER options (detect, mask, reverse, train; Python only): `--ner MODEL`, `--ner-case`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonny check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
+Common options: `--format`, `--encoding`, `--catalog`, `--chunk-size`, `--back-context`, `--max-region`, `--max-depth`, `--max-decoded`, `--max-document`, `--config`. `--sql-dialect` is required with `--format sql`. Mask options: `--replace`, `--locale`, `--partial`, `--mask-keys`, `--hash-key`, `--keymap`. Unmask options: `--keymap` (required), `--output`. Reverse options: `--output`, `--report`, `--mask-keys`, `--hash-key`, `--keymap`, then `--` and the command. S1 options (detect, train): `--s1`, `--s1-url`, `--s1-model`, `--s1-region`, `--s1-window`, `--s1-threshold`, `--allow-remote`. NER options (detect, mask, reverse, train; Python only): `--ner MODEL`, `--ner-case`. Listed values options (detect, mask, reverse): `--values FILE`, `--values-mode atop|only`, `--values-match exact|fuzzy`. Train options: `--out`, `--in-place`, `--llm-model`, `--llm-region`, `--llm-effort`, `--max-rounds`, `--max-llm-attempts`. `nonny check --catalog FILE` validates a catalog and runs its examples. Machine-readable reports are separate from transformed stdout; diagnostics go to stderr.
 
 Exit codes: 0 for completed processing, 1 for invalid input or processing failure, 2 for unresolved findings or incomplete coverage. Detect does not fail merely because PII was found. Train returns 2 if unresolved windows remain.
 

@@ -1,0 +1,113 @@
+{
+  "format": "json",
+  "values": "{\"person_name\": [\"Susanne Béachly\", \"Jean Dupont\"],\n \"postal_address\": [\"12 rue Jean Dupont, 75000 Paris\"]}\n",
+  "values_mode": "only",
+  "values_match": "fuzzy",
+  "input": "{\n  \"who\": \"SUSANNE BEACHLY\",\n  \"email\": \"susanne@example.org\",\n  \"addr\": \"12, Rue  Jean Dupont\\n75000 PARIS\",\n  \"note\": \"Jean\\u00a0Dupont called; jean-dupont is a login\",\n  \"blob\": \"eyJuYW1lIjogInN1c2FubmUgICBiZWFjaGx5IiwgImlwIjogIjIwMy4wLjExMy45In0=\"\n}\n",
+  "findings": [
+    {
+      "category": "person_name",
+      "level": 1,
+      "source": [
+        12,
+        27
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            12,
+            27
+          ],
+          "at": "/who"
+        }
+      ],
+      "span": [
+        0,
+        15
+      ]
+    },
+    {
+      "category": "postal_address",
+      "level": 1,
+      "source": [
+        75,
+        108
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            75,
+            108
+          ],
+          "at": "/addr"
+        }
+      ],
+      "span": [
+        0,
+        32
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 1,
+      "source": [
+        122,
+        138
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            122,
+            169
+          ],
+          "at": "/note"
+        }
+      ],
+      "span": [
+        0,
+        12
+      ]
+    },
+    {
+      "category": "person_name",
+      "level": 3,
+      "source": [
+        183,
+        251
+      ],
+      "path": [
+        {
+          "codec": "json_string",
+          "range": [
+            183,
+            251
+          ],
+          "at": "/blob"
+        },
+        {
+          "codec": "base64",
+          "range": [
+            0,
+            68
+          ]
+        },
+        {
+          "codec": "json_string",
+          "range": [
+            10,
+            27
+          ],
+          "at": "/name"
+        }
+      ],
+      "span": [
+        0,
+        17
+      ]
+    }
+  ],
+  "masked": "{\n  \"who\": \"__FULL_NAME__\",\n  \"email\": \"susanne@example.org\",\n  \"addr\": \"__MAILING_ADDRESS__\",\n  \"note\": \"__FULL_NAME__ called; jean-dupont is a login\",\n  \"blob\": \"eyJuYW1lIjogIl9fRlVMTF9OQU1FX18iLCAiaXAiOiAiMjAzLjAuMTEzLjkifQ==\"\n}\n"
+}

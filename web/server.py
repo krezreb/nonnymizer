@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run from a checkout without installing
 
-from nonnymizer import Catalog, Config, Engine  # noqa: E402
+from nonnymizer import Catalog, Config, Engine, Values  # noqa: E402
 from nonnymizer.engine import _apply  # noqa: E402
 from nonnymizer.ner import CASES  # noqa: E402
 
@@ -75,6 +75,10 @@ def explore(req):
     if case not in CASES:
         raise ValueError(f"ner_case must be one of {', '.join(CASES)}")
     cat = catalog(bool(req.get("credentials")))
+    listed = req.get("values") or ""
+    if not isinstance(listed, str):
+        raise ValueError("values must be YAML or JSON text")
+    values = Values.parse(listed, req.get("values_match", "exact"), req.get("values_mode", "atop")) if listed.strip() else None
     cfg = Config(replace=mode, hash_key=HASH_KEY, partial=True, locale=str(req.get("locale", "en")),
                  sql_dialect=req.get("sql_dialect") or None, mask_keys=bool(req.get("mask_keys")))
     segments, findings, notes = [], [], []
@@ -93,7 +97,7 @@ def explore(req):
             p = cat.get(f.pattern)
             marks.append((f.src[0] - lb, f.src[1] - lb, [], [len(findings)]))
             findings.append({"category": f.category, "pattern": f.pattern, "level": f.node.level, "path": codecs(f.node),
-                             "value": f.text, "replacement": None if why else engine.replacer(f.category, f.text, mode),
+                             "value": f.text, "replacement": None if why else engine.replacer(f.category, f.value, mode),
                              "unresolved": why, "regex": p and p.data.get("regex"), "validator": p and p.data.get("validator")})
         notes.extend(u.reason for u in unres if u.category is None)
         merged = []  # overlapping marks become one segment: a Base64 block re-encoded whole holds all its findings
@@ -112,7 +116,7 @@ def explore(req):
         plain(text[pos:])
 
     with NER_LOCK if model else nullcontext():
-        engine = Engine(cat, config=cfg, ner=model and ner_model(model, case))
+        engine = Engine(cat, config=cfg, ner=model and ner_model(model, case), values=values)
         summary = engine.mask(io.BytesIO(req["text"].encode()), io.BytesIO(), req.get("format", "text"), "utf-8",
                               on_chunk=on_chunk)
     return {"segments": segments, "findings": findings, "notes": notes, "warnings": summary["warnings"]}

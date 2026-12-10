@@ -3,6 +3,7 @@
 use nonnymizer::catalog::Catalog;
 use nonnymizer::engine::{format_codec, Config, Engine, Replace};
 use nonnymizer::layers::Dialect;
+use nonnymizer::values::Values;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -20,7 +21,16 @@ fn fixtures(dir: &Path, out: &mut Vec<PathBuf>) {
 fn engine(fx: &Value, placeholder: bool) -> Engine {
     let mut cfg = Config { replace: if placeholder { Replace::Placeholder } else { Replace::Synthetic }, ..Config::default() };
     cfg.sql_dialect = fx.get("sql_dialect").and_then(Value::as_str).and_then(Dialect::parse);
-    Engine::new(Catalog::load_all(&[], fx.get("credentials").and_then(Value::as_bool).unwrap_or(false)).unwrap(), cfg)
+    let mut catalog = Catalog::load_all(&[], fx.get("credentials").and_then(Value::as_bool).unwrap_or(false)).unwrap();
+    // conformance/values: listed values, with values_match and values_mode
+    let values = fx.get("values").and_then(Value::as_str).map(|v| {
+        let fuzzy = fx.get("values_match").and_then(Value::as_str) == Some("fuzzy");
+        let only = fx.get("values_mode").and_then(Value::as_str) == Some("only");
+        Values::parse(v, fuzzy, only, &mut catalog.categories).unwrap()
+    });
+    let mut engine = Engine::new(catalog, cfg);
+    engine.values = values;
+    engine
 }
 
 #[test]
@@ -89,6 +99,29 @@ fn replacement_templates() {
     assert!(mask_with(&data.to_string(), &many.join(" "), false).unwrap_err().contains("pool exhausted"));
     data["replace"]["synthetic"]["ipv4"] = "{local}".into();
     assert!(Catalog::from_str(&data.to_string()).err().unwrap().contains("unknown variable {local}"));
+}
+
+/// Same cases as test_listed_values in tests/test_nonnymizer.py (without its NER).
+#[test]
+fn listed_values() {
+    let mask = |values: &str, fuzzy: bool, only: bool, text: &str| {
+        let mut catalog = Catalog::load(None).unwrap();
+        let values = Values::parse(values, fuzzy, only, &mut catalog.categories).unwrap();
+        let mut engine = Engine::new(catalog, Config { replace: Replace::Indexed, ..Config::default() });
+        engine.values = Some(values);
+        let mut out = vec![];
+        engine.mask(text.as_bytes(), &mut out, format_codec("text").unwrap(), false).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    let src = "john doe, JOHN\nDOE and John Doe; id 48213; ann@example.com\n";
+    assert_eq!(mask("person_name: [John Doe]\ncustomer_id: [48213]\n", true, false, src),
+               "__FULL_NAME_1__, __FULL_NAME_1__ and __FULL_NAME_1__; id __CUSTOMER_ID_1__; __EMAIL_ADDRESS_1__\n");
+    assert_eq!(mask(r#"{"customer_id": ["48213"]}"#, false, true, src), "john doe, JOHN\nDOE and John Doe; id __CUSTOMER_ID_1__; ann@example.com\n");
+    for (bad, err) in [("[a]", "expected a mapping"), ("Person: [a]", "invalid category"), ("a: [x]\nb: [X]", "listed under both"),
+                       ("a: [' ,']", "is empty"), ("a: b", "expected a mapping"), ("a: [", "not valid YAML")] {
+        let e = Values::parse(bad, true, false, &mut vec![]).err().unwrap_or_else(|| panic!("{bad}"));
+        assert!(e.contains(err), "{bad}: {e}");
+    }
 }
 
 /// Same cases as test_indexed_placeholders in tests/test_nonnymizer.py.

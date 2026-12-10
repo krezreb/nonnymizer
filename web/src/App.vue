@@ -27,7 +27,9 @@ const COLORS = { email: '#f2c72e', ipv4: '#4fc3e6', ipv6: '#4fc3e6', phone_numbe
 const text = ref(EXAMPLES.text)
 const mode = ref('clear')
 const opts = reactive({ format: 'text', sql_dialect: 'mysql', replace: 'synthetic', credentials: false, mask_keys: false,
-  locale: 'en', ner: '', ner_case: 'none' })
+  locale: 'en', ner: '', ner_case: 'none', values: '', values_mode: 'atop', values_match: 'exact' })
+// Listed values alone: the engine skips the catalog's credential patterns and NER
+const onlyListed = computed(() => opts.values.trim() !== '' && opts.values_mode === 'only')
 const result = ref({ segments: [], findings: [], notes: [], warnings: [] })
 const models = ref(null)
 const busy = ref(false)
@@ -57,10 +59,13 @@ const command = computed(() => {
   if (o.format === 'sql') a.push(`--sql-dialect ${o.sql_dialect}`)
   if (o.replace !== 'synthetic') a.push(`--replace ${o.replace}`)
   if (o.locale !== 'en') a.push(`--locale ${o.locale}`)
-  if (o.credentials) a.push('--credentials')
+  if (o.credentials && !onlyListed.value) a.push('--credentials')
   if (o.mask_keys) a.push('--mask-keys')
-  if (o.ner) a.push(`--ner ${o.ner}`)
-  if (o.ner && o.ner_case !== 'none') a.push(`--ner-case ${o.ner_case}`)
+  if (o.ner && !onlyListed.value) a.push(`--ner ${o.ner}`)
+  if (o.ner && !onlyListed.value && o.ner_case !== 'none') a.push(`--ner-case ${o.ner_case}`)
+  if (o.values.trim()) a.push('--values values.yaml')
+  if (o.values.trim() && o.values_mode !== 'atop') a.push(`--values-mode ${o.values_mode}`)
+  if (o.values.trim() && o.values_match !== 'exact') a.push(`--values-match ${o.values_match}`)
   return [...a, `input.${o.format === 'text' ? 'log' : o.format}`].join(' ')
 })
 const alerts = computed(() => {
@@ -165,10 +170,10 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
       </fieldset>
       <fieldset>
         <legend>Also look for</legend>
-        <label class="opt"><input type="checkbox" v-model="opts.credentials" />Credentials</label>
+        <label class="opt"><input type="checkbox" v-model="opts.credentials" :disabled="onlyListed" />Credentials</label>
         <label class="opt"><input type="checkbox" v-model="opts.mask_keys" />PII in JSON and YAML keys</label>
       </fieldset>
-      <fieldset>
+      <fieldset :disabled="onlyListed">
         <legend>Person names</legend>
         <template v-if="models?.length">
           <label class="sub">Model
@@ -179,6 +184,19 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
           </label>
         </template>
         <p v-else-if="models" class="note">To find names, run the server with a Python that has spaCy and a model. See Web UI in the README.</p>
+      </fieldset>
+      <fieldset class="listed">
+        <legend>Listed values</legend>
+        <textarea v-model="opts.values" spellcheck="false" rows="5" aria-label="Values to mask, by category, in YAML or JSON"
+                  placeholder="person_name:&#10;  - Jane Doe&#10;postal_address:&#10;  - 12 rue Jean Dupont, Paris"></textarea>
+        <template v-if="opts.values.trim()">
+          <label class="sub">Match
+            <select v-model="opts.values_match" title="Fuzzy ignores case, accents, whitespace, line breaks and commas"><option value="exact">Exact</option><option value="fuzzy">Fuzzy</option></select>
+          </label>
+          <label class="sub">Mask
+            <select v-model="opts.values_mode"><option value="atop">With the catalog</option><option value="only">Only these</option></select>
+          </label>
+        </template>
       </fieldset>
     </aside>
 
@@ -226,6 +244,11 @@ onUnmounted(() => window.removeEventListener('paste', onPaste))
           <template v-if="detail.pattern === 'ner'">
             <h3>Model <code>{{ opts.ner }}</code></h3>
             <p>The spaCy model tagged this as a person's name. No catalog pattern or validator is involved.</p>
+          </template>
+          <template v-else-if="detail.pattern === 'values'">
+            <h3>Listed value</h3>
+            <p>{{ opts.values_match === 'fuzzy' ? 'A value from your list, found ignoring case, accents, whitespace, line breaks and commas.'
+                  : 'A value from your list, found as written.' }}</p>
           </template>
           <template v-else>
             <h3>Pattern <code>{{ detail.pattern }}</code></h3>
@@ -275,12 +298,15 @@ code, pre { font-family: var(--mono); }
 
 .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr) 340px; }
 .side { padding: 16px 18px; border-right: 1px solid var(--rule); overflow: auto; }
-fieldset { border: 0; padding: 0; margin: 0 0 20px; }
+fieldset { min-width: 0; border: 0; padding: 0; margin: 0 0 20px; }
 legend { padding: 0; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: var(--slate); }
 .opt { display: flex; gap: 8px; align-items: center; padding: 3px 0; cursor: pointer; }
 .opt input { accent-color: var(--stamp); margin: 0; }
 .sub { display: grid; gap: 2px; margin-top: 8px; font-size: 13px; color: var(--slate); }
 .sub select { padding: 4px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
+fieldset:disabled, .opt:has(:disabled) { opacity: 0.5; }
+.listed textarea { display: block; width: 100%; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper);
+  font: 12px/1.5 var(--mono); resize: vertical; }
 
 .editor { display: flex; flex-direction: column; min-width: 0; padding: 12px 16px 16px; }
 .head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }

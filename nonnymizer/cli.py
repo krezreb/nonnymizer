@@ -17,6 +17,7 @@ from .catalog import Catalog, CatalogError
 from .engine import FORMATS, Config, Engine, unmasker
 from .layers import SQL_DIALECTS
 from .ner import CASES
+from .values import MATCHES, MODES, Values
 from .kev import KevClient, KevError
 
 
@@ -86,6 +87,8 @@ MASK_EPILOG = f"""examples:
   nonny mask app.log --replace placeholder     # __EMAIL_ADDRESS__, __IP4_ADDRESS__, ...
   nonny mask app.log --replace indexed         # __EMAIL_ADDRESS_1__, __EMAIL_ADDRESS_2__, ... one number per value
   nonny mask app.log --ner en_core_web_md --ner-case lower   # also person names (spaCy)
+  nonny mask app.log --values people.yaml --values-match fuzzy  # also these names, in any case or spacing
+  nonny mask app.log --values people.yaml --values-mode only    # only these values: no catalog, no NER
   nonny mask app.log --replace hash --keymap map.json        # __FULL_NAME_e2g478__; undo with nonny unmask
 
 Replacements are consistent within a run: the same value always gets the same
@@ -240,8 +243,16 @@ def _parser():
                    help="spaCy model: en_core_web_md (fast) or en_core_web_trf (more accurate, slow on CPU)")
     g.add_argument("--ner-case", default="none", choices=CASES,
                    help="change case before NER, offsets kept: lower suits md, title suits trf (default: none)")
+    vals = argparse.ArgumentParser(add_help=False)
+    g = vals.add_argument_group("listed values", "values known to be PII, by category, from a YAML or JSON file")
+    g.add_argument("--values", metavar="FILE",
+                   help="mapping of category to values, such as person_name: [Jane Doe, John Smith]; see examples below")
+    g.add_argument("--values-mode", default="atop", choices=MODES,
+                   help="atop: as well as what the catalog (and --ner) finds (default); only: these values alone")
+    g.add_argument("--values-match", default="exact", choices=MATCHES,
+                   help="exact (default), or fuzzy: ignore case, accents, whitespace, line breaks and commas")
 
-    d = sub.add_parser("detect", parents=[cat, common, s1, ner], formatter_class=_Fmt, epilog=DETECT_EPILOG,
+    d = sub.add_parser("detect", parents=[cat, common, s1, ner, vals], formatter_class=_Fmt, epilog=DETECT_EPILOG,
                        help="report PII spans as JSON Lines without changing the input",
                        description="Report PII spans as JSON Lines without changing the input.")
     d.add_argument("input", nargs="?", help="input file (default: stdin)")
@@ -251,9 +262,9 @@ def _parser():
     s1_group.add_argument("--s1-localize", action="store_true",
                           help="experimental: let the S1 model locate names and addresses")
 
-    m = sub.add_parser("mask", parents=[cat, common, ner], formatter_class=_Fmt, epilog=MASK_EPILOG,
+    m = sub.add_parser("mask", parents=[cat, common, ner, vals], formatter_class=_Fmt, epilog=MASK_EPILOG,
                        help="replace PII with synthetic values or placeholders; no models, no network",
-                       description="Replace PII with synthetic values or typed placeholders, using catalog patterns (and --ner).")
+                       description="Replace PII with synthetic values or typed placeholders, using catalog patterns (and --ner, --values).")
     m.add_argument("input", nargs="?", help="input file (default: stdin)")
     g = m.add_argument_group("output")
     g.add_argument("--output", metavar="FILE",
@@ -276,7 +287,7 @@ def _parser():
     g.add_argument("--keymap", metavar="FILE", required=True, help="keymap written by nonny mask --replace hash --keymap")
     g.add_argument("--output", metavar="FILE", help="write here instead of stdout (atomic)")
 
-    r = sub.add_parser("reverse", parents=[cat, common, ner], formatter_class=_Fmt, epilog=REVERSE_EPILOG,
+    r = sub.add_parser("reverse", parents=[cat, common, ner, vals], formatter_class=_Fmt, epilog=REVERSE_EPILOG,
                        usage="nonny reverse [input] [options] -- COMMAND [ARG ...]",
                        help="mask the input, pipe it to a command, and unmask the command's output",
                        description="Mask the input with hash tokens, pipe it to COMMAND, and put the original values back "
@@ -449,6 +460,7 @@ def main(argv=None):
             from .ner import SpacyNER
 
             ner = SpacyNER(a.ner, a.ner_case)
+        values = Values.load(a.values, a.values_match, a.values_mode) if getattr(a, "values", None) else None
     except (OSError, ValueError, tomllib.TOMLDecodeError) as e:
         _err(str(e))
         return 1
@@ -457,21 +469,21 @@ def main(argv=None):
         return 1
     try:
         if a.command == "detect":
-            return _detect(a, conf, catalog, s1, ner)
+            return _detect(a, conf, catalog, s1, ner, values)
         if a.command == "mask":
-            return _mask(a, conf, catalog, ner)
+            return _mask(a, conf, catalog, ner, values)
         if a.command == "unmask":
             return _unmask(a, conf)
         if a.command == "reverse":
-            return _reverse(a, conf, catalog, ner)
+            return _reverse(a, conf, catalog, ner, values)
         return _train(a, conf, catalog, s1, ner)
     except (OSError, ValueError, UnicodeError, RuntimeError) as e:  # undecodable input, invalid JSON/YAML, exhausted pools
         _err(f"cannot process input: {e}")
         return 1
 
 
-def _detect(a, conf, catalog, s1, ner=None):
-    engine = Engine(catalog, s1, _config(a, conf, localize=a.s1_localize), ner)
+def _detect(a, conf, catalog, s1, ner=None, values=None):
+    engine = Engine(catalog, s1, _config(a, conf, localize=a.s1_localize), ner, values)
     out = open(a.report, "w", encoding="utf-8") if a.report else sys.stdout
     try:
         with _open_input(a.input) as inp:
@@ -504,10 +516,10 @@ def _write_keymap(path, replacer):
     _write_atomic(path, (json.dumps(km, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode())
 
 
-def _hash_engine(a, conf, catalog, ner, **extra):
+def _hash_engine(a, conf, catalog, ner, values, **extra):
     """A hash-mode engine seeded from --keymap, if it exists. --hash-key wins over the keymap's key."""
     km = _read_keymap(a.keymap) if a.keymap else {}
-    engine = Engine(catalog, None, _config(a, conf, **{**extra, "replace": "hash", "hash_key": a.hash_key or km.get("hash_key")}), ner)
+    engine = Engine(catalog, None, _config(a, conf, **{**extra, "replace": "hash", "hash_key": a.hash_key or km.get("hash_key")}), ner, values)
     engine.replacer.owner.update(km.get("tokens", {}))
     return engine
 
@@ -549,15 +561,15 @@ def _summarize(engine, summary, report=None, label=""):
     return 0 if summary["status"] == "complete" else 2
 
 
-def _mask(a, conf, catalog, ner=None):
+def _mask(a, conf, catalog, ner=None, values=None):
     if a.keymap and a.replace != "hash":
         _err("--keymap needs --replace hash")
         return 1
     extra = dict(replace=a.replace, locale=a.locale, partial=a.partial, mask_keys=a.mask_keys)
     if a.replace == "hash":
-        engine = _hash_engine(a, conf, catalog, ner, **extra)
+        engine = _hash_engine(a, conf, catalog, ner, values, **extra)
     else:
-        engine = Engine(catalog, None, _config(a, conf, **extra), ner)
+        engine = Engine(catalog, None, _config(a, conf, **extra), ner, values)
     with _open_input(a.input) as inp:
         code = _write_out(a, engine, inp, a.format, a.report)
     if a.keymap and engine.records[-1]["output"] == "written":
@@ -571,11 +583,11 @@ def _unmask(a, conf):
         return _write_out(a, engine, inp, a.format)
 
 
-def _reverse(a, conf, catalog, ner=None):
+def _reverse(a, conf, catalog, ner=None, values=None):
     if not a.run:
         _err("reverse needs a command after --, for example: nonny reverse -- llm 'summarize'")
         return 1
-    engine = _hash_engine(a, conf, catalog, ner, mask_keys=a.mask_keys)
+    engine = _hash_engine(a, conf, catalog, ner, values, mask_keys=a.mask_keys)
     masked = io.BytesIO()
     with _open_input(a.input) as inp:
         summary = engine.mask(inp, masked, a.format, a.encoding)

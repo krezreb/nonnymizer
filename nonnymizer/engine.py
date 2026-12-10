@@ -62,10 +62,16 @@ class Finding:
     src: tuple = (0, 0)  # range in the level-0 text
     straddle: bool = False
     covers: bool = False  # contains whole encoded regions and replaces them in one piece
+    listed: str | None = None  # for a listed value (--values), the value as listed: every form found is replaced alike
 
     @property
     def text(self):
         return self.node.text[self.start:self.end]
+
+    @property
+    def value(self):
+        """What the replacement is keyed on."""
+        return self.listed or self.text
 
 
 @dataclass
@@ -451,10 +457,11 @@ class _Reader:
 
 
 class Engine:
-    def __init__(self, catalog=None, s1=None, config=None, ner=None):
+    def __init__(self, catalog=None, s1=None, config=None, ner=None, values=None):
         self.catalog = catalog or Catalog.load()
         self.s1 = s1  # anything with ask(state, questions): KevClient, BedrockS1; None = patterns only
         self.ner = ner  # anything with find(texts) -> name spans per text: ner.SpacyNER; None = no NER
+        self.values = values  # values.Values: listed values to mask, as well as (atop) or instead of (only) the rest
         self.config = config or Config()
         self.replacer = Replacer(self.config.locale, self.catalog.templates, self.config.hash_key)
 
@@ -464,14 +471,18 @@ class Engine:
         """Build the encoding tree and resolve catalog findings. Returns (root, findings, unresolved)."""
         cfg = self.config
         root, notes = build(text, fmt, cfg.max_depth, cfg.max_decoded_factor * max(len(text), cfg.chunk_size), cfg.sql_dialect)
-        rank = {p.id: i for i, p in enumerate(self.catalog.patterns)}
+        only = self.values is not None and self.values.only
+        patterns = [] if only else self.catalog.patterns
+        rank = {"values": -1, **{p.id: i for i, p in enumerate(patterns)}}  # listed values win ties
         cands = []
         for node in root.walk():
-            found = [Finding(p.category, p.id, node, s, e) for p in self.catalog.patterns for s, e in p.finditer(node.text)]
+            found = [Finding(p.category, p.id, node, s, e) for p in patterns for s, e in p.finditer(node.text)]
             if found:
                 allowed = self.catalog.allowed(node.text)
                 cands += [f for f in found if not allowed(f.start, f.end)]
-        if self.ner and NAME in self.catalog.categories:
+            if self.values:  # listed on purpose: the allowlist does not apply
+                cands += [Finding(c, "values", node, s, e, listed=v) for s, e, c, v in self.values.finditer(node.text)]
+        if self.ner and not only and NAME in self.catalog.categories:
             cands += self._ner(root)
         for f in cands:
             self._push_down(f)
@@ -632,7 +643,7 @@ class Engine:
         internal is the fixed [PII_X] marker S1 checks use."""
         if mode == "internal":
             return lambda f: placeholder(f.category)
-        return lambda f: self.replacer(f.category, f.text, mode)
+        return lambda f: self.replacer(f.category, f.value, mode)
 
     @staticmethod
     def _check_encodable(f, repl):

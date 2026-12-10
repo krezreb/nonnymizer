@@ -3,6 +3,7 @@
 use nonnymizer::catalog::Catalog;
 use nonnymizer::engine::{format_codec, Config, Engine, Replace};
 use nonnymizer::layers::Dialect;
+use nonnymizer::values::Values;
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
 use std::path::Path;
@@ -12,6 +13,7 @@ const USAGE: &str = "usage: nonnyr {detect|mask|check} [input] [options]
 
 common:  --catalog FILE (repeatable)  --credentials  --format text|jsonl|sql|json|yaml  --encoding utf-8  --sql-dialect ansi|postgres|mysql|sqlite
          --chunk-size N[k|M]  --back-context N  --max-region N[k|M]  --max-depth N  --max-decoded N  --max-document N[k|M]
+         --values FILE (category: [value, ...], YAML or JSON)  --values-mode atop|only  --values-match exact|fuzzy
 detect:  --report FILE
 mask:    --output FILE  --report FILE  --replace synthetic|placeholder|indexed|hash  --locale en|fr|de  --partial  --mask-keys
          --hash-key KEY (or NONNY_HASH_KEY; default: the keymap's, else random)  --keymap FILE (hash tokens and originals, mode 0600)";
@@ -44,7 +46,7 @@ fn parse(argv: Vec<String>) -> Result<Args, String> {
         return Err(USAGE.into());
     }
     let (mut input, mut opts, mut flags, mut catalogs) = (None, std::collections::HashMap::new(), std::collections::HashSet::new(), vec![]);
-    let with_value = ["--catalog", "--format", "--encoding", "--sql-dialect", "--chunk-size", "--back-context", "--max-region", "--max-depth", "--max-decoded", "--max-document", "--report", "--output", "--replace", "--locale", "--hash-key", "--keymap"];
+    let with_value = ["--catalog", "--format", "--encoding", "--sql-dialect", "--chunk-size", "--back-context", "--max-region", "--max-depth", "--max-decoded", "--max-document", "--report", "--output", "--replace", "--locale", "--hash-key", "--keymap", "--values", "--values-mode", "--values-match"];
     let bools = ["--partial", "--mask-keys", "--credentials"];
     while let Some(a) = it.next() {
         let (k, inline) = match a.split_once('=') {
@@ -145,7 +147,7 @@ fn read_keymap(path: &str) -> Result<serde_json::Value, String> {
 }
 
 fn run(a: Args) -> Result<u8, String> {
-    let catalog = Catalog::load_all(&a.catalogs, a.flags.contains("--credentials")).map_err(|e| format!("cannot load catalog: {e}"))?;
+    let mut catalog = Catalog::load_all(&a.catalogs, a.flags.contains("--credentials")).map_err(|e| format!("cannot load catalog: {e}"))?;
     if a.command == "check" {
         let errs = catalog.check_examples();
         for e in &errs {
@@ -165,7 +167,25 @@ fn run(a: Args) -> Result<u8, String> {
     if cfg.hash_key.is_none() {
         cfg.hash_key = km["hash_key"].as_str().map(String::from);
     }
+    let values = match a.opts.get("--values") {
+        None => None,
+        Some(p) => {
+            let only = match a.opts.get("--values-mode").map_or("atop", String::as_str) {
+                "atop" => false,
+                "only" => true,
+                v => return Err(format!("invalid --values-mode {v:?}")),
+            };
+            let fuzzy = match a.opts.get("--values-match").map_or("exact", String::as_str) {
+                "exact" => false,
+                "fuzzy" => true,
+                v => return Err(format!("invalid --values-match {v:?}")),
+            };
+            let text = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
+            Some(Values::parse(&text, fuzzy, only, &mut catalog.categories)?)
+        }
+    };
     let mut engine = Engine::new(catalog, cfg);
+    engine.values = values;
     for (t, v) in km["tokens"].as_object().into_iter().flatten() {
         engine.replacer.owner.insert(t.clone(), v.as_str().unwrap_or_default().to_string());
     }

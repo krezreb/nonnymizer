@@ -5,4 +5,5 @@ pub mod catalog;
 pub mod engine;
 mod entities;
 pub mod layers;
+pub mod values;
 mod yaml;
